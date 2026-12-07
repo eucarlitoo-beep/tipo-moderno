@@ -220,7 +220,7 @@ function Dashboard() {
 }
 
 /* ---------------- ticket list ---------------- */
-function NewTicketDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+function NewTicketDialog({ open, onOpenChange, canManage }: { open: boolean; onOpenChange: (o: boolean) => void; canManage: boolean }) {
   const qc = useQueryClient();
   const cats = useCategories();
   const [form, setForm] = useState<TicketCreate>({ title: "", description: "", category_id: "", priority: "media", location: "" });
@@ -281,10 +281,10 @@ function NewTicketDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
               </Select>
             </div>
           </div>
-          <div className="flex gap-2">
+          {canManage && <div className="flex gap-2">
             <Input value={newCat} maxLength={40} onChange={(e) => setNewCat(e.target.value)} placeholder="Cadastrar nova categoria (opcional)" className="h-8 text-xs" data-testid="new-category-input" />
             <Button type="button" size="sm" variant="outline" disabled={newCat.trim().length < 2 || addCat.isPending} onClick={() => addCat.mutate()} data-testid="new-category-btn"><Plus className="size-3.5" /> Categoria</Button>
-          </div>
+          </div>}
           <div className="space-y-1.5">
             <Label htmlFor="t-loc">Local / setor</Label>
             <Input id="t-loc" value={form.location} maxLength={80} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="Ex.: Sala 7B, Secretaria, Laboratório" data-testid="ticket-location-input" />
@@ -302,7 +302,7 @@ function NewTicketDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
   );
 }
 
-function TicketRow({ t, cats }: { t: TicketOut; cats: Record<string, TicketCategory> }) {
+function TicketRow({ t, cats, canManage }: { t: TicketOut; cats: Record<string, TicketCategory>; canManage: boolean }) {
   const qc = useQueryClient();
   const { users } = useWorkspace();
   const update = useMutation({
@@ -331,7 +331,7 @@ function TicketRow({ t, cats }: { t: TicketOut; cats: Record<string, TicketCateg
             <span>· {relTime(t.created_at)}</span>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        {canManage && <div className="flex flex-wrap items-center gap-2">
           <Select value={t.assignee_id ?? "none"} onValueChange={(v: string) => update.mutate({ assignee_id: v === "none" ? null : v })}>
             <SelectTrigger size="sm" className="min-w-[150px]" data-testid={`ticket-assignee-select-${t.number}`}><SelectValue>{(v) => (v === "none" ? "Sem responsável" : users[v as string]?.name ?? "—")}</SelectValue></SelectTrigger>
             <SelectContent>
@@ -345,13 +345,13 @@ function TicketRow({ t, cats }: { t: TicketOut; cats: Record<string, TicketCateg
               {(Object.keys(STATUS) as TicketStatus[]).map((s) => <SelectItem key={s} value={s} data-testid={`ticket-status-option-${s}`}>{STATUS[s].label}</SelectItem>)}
             </SelectContent>
           </Select>
-        </div>
+        </div>}
       </div>
     </motion.li>
   );
 }
 
-function TicketList({ onNew }: { onNew: () => void }) {
+function TicketList({ onNew, canManage }: { onNew: () => void; canManage: boolean }) {
   const [status, setStatus] = useState<TicketStatus | "todos">("todos");
   const [q, setQ] = useState("");
   const cats = useCategories();
@@ -388,14 +388,16 @@ function TicketList({ onNew }: { onNew: () => void }) {
           <Button className="mt-4" onClick={onNew} data-testid="tickets-empty-new-btn"><Plus className="size-4" /> Abrir chamado</Button>
         </div>
       ) : (
-        <ul className="space-y-2">{tickets.data.map((t) => <TicketRow key={t.id} t={t} cats={catMap} />)}</ul>
+        <ul className="space-y-2">{tickets.data.map((t) => <TicketRow key={t.id} t={t} cats={catMap} canManage={canManage} />)}</ul>
       )}
     </div>
   );
 }
 
 export function TicketsView({ onOpenNav }: { onOpenNav: () => void }) {
-  const [tab, setTab] = useState<"painel" | "lista">("painel");
+  const { me } = useWorkspace();
+  const canManage = me.is_admin;
+  const [tab, setTab] = useState<"painel" | "lista">(canManage ? "painel" : "lista");
   const [newOpen, setNewOpen] = useState(false);
   return (
     <ViewShell
@@ -408,16 +410,16 @@ export function TicketsView({ onOpenNav }: { onOpenNav: () => void }) {
     >
       <div className="mx-auto max-w-6xl p-4 sm:p-6">
         <div className="mb-4 flex gap-1 border-b border-border">
-          {([["painel", "Painel", BarChart3], ["lista", "Chamados", ListChecks]] as const).map(([id, label, Icon]) => (
+          {([["painel", "Painel", BarChart3], ["lista", "Chamados", ListChecks]] as const).filter(([id]) => id !== "painel" || canManage).map(([id, label, Icon]) => (
             <button key={id} type="button" onClick={() => setTab(id)} data-testid={`tickets-tab-${id}`} className={cn("relative flex items-center gap-2 px-4 py-2.5 text-sm font-semibold transition-colors", tab === id ? "text-primary" : "text-muted-foreground hover:text-foreground")}>
               <Icon className="size-4" /> {label}
               {tab === id && <motion.span layoutId="tickets-tab" className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-primary shadow-[0_0_12px_var(--glow)]" />}
             </button>
           ))}
         </div>
-        {tab === "painel" ? <Dashboard /> : <TicketList onNew={() => setNewOpen(true)} />}
+        {tab === "painel" && canManage ? <Dashboard /> : <TicketList onNew={() => setNewOpen(true)} canManage={canManage} />}
       </div>
-      <NewTicketDialog open={newOpen} onOpenChange={setNewOpen} />
+      <NewTicketDialog open={newOpen} onOpenChange={setNewOpen} canManage={canManage} />
     </ViewShell>
   );
 }

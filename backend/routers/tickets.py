@@ -12,7 +12,7 @@ from pymongo import ReturnDocument
 from lib.auth import current_user
 from lib.dates import today_iso
 from lib.db import db
-from lib.ticket_permissions import require_ticket_admin
+from lib.permissions import is_admin, require_admin
 from models.extras import (
     CountItem, PeriodPoint, TicketCategory, TicketCategoryCreate, TicketCreate, TicketOut,
     TicketStats, TicketUpdate,
@@ -64,7 +64,7 @@ async def list_categories(_me: dict = Depends(current_user)):
 
 @router.post("/categories", response_model=TicketCategory)
 async def create_category(body: TicketCategoryCreate, me: dict = Depends(current_user)):
-    require_ticket_admin(me["user_id"])
+    require_admin(me["user_id"])
     cats = await _categories()
     name = body.name.strip()
     if any(c["name"].lower() == name.lower() for c in cats):
@@ -86,6 +86,8 @@ async def list_tickets(
     if q and q.strip():
         rx = {"$regex": re.escape(q.strip()), "$options": "i"}
         filt["$or"] = [{"title": rx}, {"description": rx}, {"location": rx}]
+    if not is_admin(_me["user_id"]):
+        filt["requester_id"] = _me["user_id"]
     docs = await db.tickets.find(filt, {"_id": 0}).sort("created_at", -1).to_list(500)
     return [TicketOut(**d) for d in docs]
 
@@ -111,7 +113,7 @@ async def create_ticket(body: TicketCreate, me: dict = Depends(current_user)):
 
 @router.patch("/{ticket_id}", response_model=TicketOut)
 async def update_ticket(ticket_id: str, body: TicketUpdate, me: dict = Depends(current_user)):
-    require_ticket_admin(me["user_id"])
+    require_admin(me["user_id"])
     ticket = await db.tickets.find_one({"id": ticket_id}, {"_id": 0})
     if not ticket:
         raise HTTPException(status_code=404, detail="Chamado não encontrado")
@@ -136,6 +138,7 @@ async def ticket_stats(
     end: Optional[date] = None,
     _me: dict = Depends(current_user),
 ):
+    require_admin(_me["user_id"])
     zone = _zone(tz)
     end_d = end or date.fromisoformat(today_iso(zone.key))
     start_d = start or end_d - timedelta(days=29)

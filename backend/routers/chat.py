@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 
 from lib.auth import current_user, unique_handle
 from lib.db import db
+from lib.permissions import is_admin, require_admin
 from lib.realtime import broadcast_channel, hub
 from routers.gifs import is_giphy_url
 from models.chat import (
@@ -28,12 +29,16 @@ def now_iso() -> str:
 
 
 def user_out(doc: dict) -> UserOut:
-    return UserOut(**{**doc, "online": hub.is_online(doc["user_id"]) or bool(doc.get("always_online"))})
+    return UserOut(**{
+        **doc,
+        "is_admin": is_admin(doc["user_id"]),
+        "online": hub.is_online(doc["user_id"]) or bool(doc.get("always_online")),
+    })
 
 
 def can_access(channel: dict, uid: str) -> bool:
     if channel.get("is_private") or channel.get("is_dm"):
-        return uid in channel.get("members", [])
+        return is_admin(uid) or uid in channel.get("members", [])
     return True
 
 
@@ -78,7 +83,9 @@ async def sync_me(body: SyncIn, me: dict = Depends(current_user)):
         update["handle"] = await unique_handle(update["name"], me["user_id"])
     await db.users.update_one({"user_id": me["user_id"]}, {"$set": update})
     doc = {**me, **update}
-    await hub.send({"type": "user.updated", "user": user_out(doc).model_dump()})
+    public_user = user_out(doc).model_dump()
+    public_user["email"] = ""
+    await hub.send({"type": "user.updated", "user": public_user})
     return user_out(doc)
 
 
@@ -87,22 +94,26 @@ async def set_status(body: StatusIn, me: dict = Depends(current_user)):
     update = body.model_dump()
     await db.users.update_one({"user_id": me["user_id"]}, {"$set": update})
     doc = {**me, **update}
-    await hub.send({"type": "user.updated", "user": user_out(doc).model_dump()})
+    public_user = user_out(doc).model_dump()
+    public_user["email"] = ""
+    await hub.send({"type": "user.updated", "user": public_user})
     return user_out(doc)
 
 
 @router.get("/users", response_model=List[UserOut])
 async def list_users(me: dict = Depends(current_user)):
     docs = await db.users.find({}, {"_id": 0}).sort("name", 1).to_list(1000)
+    if not is_admin(me["user_id"]):
+        docs = [{**doc, "email": doc.get("email", "") if doc["user_id"] == me["user_id"] else ""} for doc in docs]
     return [user_out(d) for d in docs]
 
 
 # ---------------------------------------------------------------- channels
 async def channel_out(ch: dict, uid: str, reads: dict[str, str]) -> ChannelOut:
-    is_member = uid in ch.get("members", []) or not (ch.get("is_private") or ch.get("is_dm"))
+    is_member = can_access(ch, uid)
     last = reads.get(ch["id"])
     unread = mentions = 0
-    if last is not None or ch.get("is_dm") or uid in ch.get("members", []):
+    if last is not None or ch.get("is_dm") or uid in ch.get("members", []) or is_admin(uid):
         q = {"channel_id": ch["id"], "parent_id": None, "user_id": {"$ne": uid}}
         if last:
             q["created_at"] = {"$gt": last}
@@ -114,15 +125,17 @@ async def channel_out(ch: dict, uid: str, reads: dict[str, str]) -> ChannelOut:
 @router.get("/channels", response_model=List[ChannelOut])
 async def list_channels(me: dict = Depends(current_user)):
     uid = me["user_id"]
-    docs = await db.channels.find(
-        {"$or": [{"is_private": False, "is_dm": False}, {"members": uid}]}, {"_id": 0}
-    ).sort("name", 1).to_list(500)
+    channel_filter = {} if is_admin(uid) else {
+        "$or": [{"is_private": False, "is_dm": False}, {"members": uid}]
+    }
+    docs = await db.channels.find(channel_filter, {"_id": 0}).sort("name", 1).to_list(500)
     reads = {r["channel_id"]: r["last_read_at"] for r in await db.reads.find({"user_id": uid}, {"_id": 0}).to_list(1000)}
     return [await channel_out(d, uid, reads) for d in docs]
 
 
 @router.post("/channels", response_model=ChannelOut)
 async def create_channel(body: ChannelCreate, me: dict = Depends(current_user)):
+    require_admin(me["user_id"])
     name = re.sub(r"[^a-z0-9\-_à-ú]+", "-", body.name.strip().lower()).strip("-")
     if not name:
         raise HTTPException(status_code=422, detail="Nome inválido")
@@ -140,6 +153,7 @@ async def create_channel(body: ChannelCreate, me: dict = Depends(current_user)):
 
 @router.patch("/channels/{channel_id}", response_model=ChannelOut)
 async def update_channel(channel_id: str, body: ChannelUpdate, me: dict = Depends(current_user)):
+    require_admin(me["user_id"])
     ch = await get_channel_for(channel_id, me["user_id"])
     await db.channels.update_one({"id": channel_id}, {"$set": {"topic": body.topic}})
     ch["topic"] = body.topic
@@ -307,6 +321,7 @@ async def toggle_reaction(message_id: str, body: ReactionIn, me: dict = Depends(
 
 @router.post("/messages/{message_id}/pin", response_model=MessageOut)
 async def toggle_pin(message_id: str, me: dict = Depends(current_user)):
+    require_admin(me["user_id"])
     msg, ch = await get_message_for(message_id, me["user_id"])
     pinned = not msg.get("pinned", False)
     update = {"pinned": pinned, "pinned_by": me["user_id"] if pinned else None}
@@ -325,9 +340,10 @@ async def list_pins(channel_id: str, me: dict = Depends(current_user)):
 
 
 async def accessible_channel_ids(uid: str) -> list[str]:
-    docs = await db.channels.find(
-        {"$or": [{"is_private": False, "is_dm": False}, {"members": uid}]}, {"_id": 0, "id": 1}
-    ).to_list(1000)
+    channel_filter = {} if is_admin(uid) else {
+        "$or": [{"is_private": False, "is_dm": False}, {"members": uid}]
+    }
+    docs = await db.channels.find(channel_filter, {"_id": 0, "id": 1}).to_list(1000)
     return [d["id"] for d in docs]
 
 
@@ -370,10 +386,21 @@ async def upload_file(file: UploadFile = File(...), me: dict = Depends(current_u
 
 
 @router.get("/files/{file_id}")
-async def get_file(file_id: str, download: Optional[int] = None):
-    # File ids are unguessable uuid4s, so <img src> can load them without an auth header.
+async def get_file(file_id: str, download: Optional[int] = None, me: dict = Depends(current_user)):
+    # Same-origin Clerk cookies authorize image and download requests from the UI.
     doc = await db.files.find_one({"id": file_id})
     if not doc:
+        raise HTTPException(status_code=404, detail="Arquivo não encontrado")
+    refs = await db.messages.find({"files.id": file_id}, {"_id": 0, "channel_id": 1}).to_list(100)
+    allowed = doc.get("user_id") == me["user_id"]
+    for ref in refs:
+        try:
+            await get_channel_for(ref["channel_id"], me["user_id"])
+            allowed = True
+            break
+        except HTTPException:
+            continue
+    if not allowed:
         raise HTTPException(status_code=404, detail="Arquivo não encontrado")
     disp = "attachment" if download else "inline"
     return Response(

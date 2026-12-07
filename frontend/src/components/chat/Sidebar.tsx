@@ -80,15 +80,15 @@ export function Rail({ onStatus }: { onStatus: () => void }) {
   );
 }
 
-function SectionHeader({ open, onToggle, title, onAdd, testid }: { open: boolean; onToggle: () => void; title: string; onAdd: () => void; testid: string }) {
+function SectionHeader({ open, onToggle, title, onAdd, testid }: { open: boolean; onToggle: () => void; title: string; onAdd?: () => void; testid: string }) {
   return (
     <div className="group mt-4 flex items-center justify-between px-2">
       <button type="button" onClick={onToggle} data-testid={`${testid}-toggle`} className="flex items-center gap-1 type-eyebrow text-muted-foreground transition-colors hover:text-foreground">
         <ChevronDown className={cn("size-3.5 transition-transform duration-200", !open && "-rotate-90")} /> {title}
       </button>
-      <button type="button" onClick={onAdd} aria-label={`Adicionar em ${title}`} data-testid={`${testid}-add-btn`} className="grid size-6 place-items-center rounded-md text-muted-foreground transition-[color,background-color,transform] hover:rotate-90 hover:bg-sidebar-accent hover:text-primary">
+      {onAdd && <button type="button" onClick={onAdd} aria-label={`Adicionar em ${title}`} data-testid={`${testid}-add-btn`} className="grid size-6 place-items-center rounded-md text-muted-foreground transition-[color,background-color,transform] hover:rotate-90 hover:bg-sidebar-accent hover:text-primary">
         <Plus className="size-4" />
-      </button>
+      </button>}
     </div>
   );
 }
@@ -170,7 +170,7 @@ export function Sidebar({ onCreateChannel, onNewDM, onStatus, onNavigate }: { on
       </div>
 
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-        <SectionHeader open={openCh} onToggle={() => setOpenCh((o) => !o)} title="Canais" onAdd={onCreateChannel} testid="channels-section" />
+        <SectionHeader open={openCh} onToggle={() => setOpenCh((o) => !o)} title="Canais" onAdd={me.is_admin ? onCreateChannel : undefined} testid="channels-section" />
         <AnimatePresence initial={false}>
           {openCh && (
             <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="mt-1 space-y-px overflow-hidden">
@@ -188,7 +188,15 @@ export function Sidebar({ onCreateChannel, onNewDM, onStatus, onNavigate }: { on
         <AnimatePresence initial={false}>
           {openDm && (
             <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="mt-1 space-y-px overflow-hidden">
-              {people.map((u) => {
+              {me.is_admin ? channels.filter((c) => c.is_dm).map((c) => {
+                const label = c.members.map((id) => users[id]?.name ?? id).join(" ↔ ");
+                return (
+                  <NavItem key={c.id} active={c.id === activeChannelId} onClick={nav(() => goToChannel(c.id))} testid={`dm-item-${c.id}`} unread={c.unread} mentions={c.mentions}>
+                    <MessagesSquare className="size-3.5 shrink-0" />
+                    <span className="truncate">{label || "Mensagem direta"}</span>
+                  </NavItem>
+                );
+              }) : people.map((u) => {
                 const dm = dmByUser[u.user_id];
                 return (
                   <NavItem key={u.user_id} active={!!dm && dm.id === activeChannelId} onClick={nav(() => (dm ? goToChannel(dm.id) : openDM(u.user_id)))} testid={`dm-item-${u.handle}`} unread={dm?.unread} mentions={dm?.unread}>

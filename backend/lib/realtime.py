@@ -5,6 +5,7 @@ import logging
 from typing import Iterable, Optional
 
 from fastapi import WebSocket
+from lib.permissions import configured_admin_ids
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +55,7 @@ hub = Hub()
 def audience(channel: dict) -> Optional[list[str]]:
     """Who may receive events for a channel: None for public channels (everyone)."""
     if channel.get("is_private") or channel.get("is_dm"):
-        return channel.get("members", [])
+        return list(set(channel.get("members", [])) | set(configured_admin_ids()))
     return None
 
 

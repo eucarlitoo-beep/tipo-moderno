@@ -2,6 +2,7 @@
 
 export interface UserOut {
   user_id: string;
+  is_admin: boolean;
   name: string;
   handle: string;
   email: string;

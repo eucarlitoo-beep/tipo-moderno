@@ -8,6 +8,7 @@ from starlette.concurrency import run_in_threadpool
 
 from clerk_auth import verify_session_token
 from lib.db import db
+from lib.permissions import is_admin
 from lib.realtime import broadcast_channel, hub
 
 router = APIRouter()
@@ -39,7 +40,7 @@ async def ws_endpoint(ws: WebSocket):
                 await ws.send_text(json.dumps({"type": "pong"}))
             elif kind == "typing" and isinstance(data.get("channel_id"), str):
                 ch = await db.channels.find_one({"id": data["channel_id"]}, {"_id": 0})
-                if ch and (not (ch.get("is_private") or ch.get("is_dm")) or uid in ch.get("members", [])):
+                if ch and (not (ch.get("is_private") or ch.get("is_dm")) or is_admin(uid) or uid in ch.get("members", [])):
                     await broadcast_channel(ch, {
                         "type": "typing", "channel_id": ch["id"], "user_id": uid,
                         "parent_id": data.get("parent_id"),

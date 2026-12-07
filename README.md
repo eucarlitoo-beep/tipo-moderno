@@ -21,7 +21,7 @@ Workspace colaborativo com autenticação Clerk, chat em tempo real, canais, men
 
 ## Configuração local
 
-Crie backend/.env e não versione esse arquivo. Defina:
+Copie `backend/.env.example` para `backend/.env` e substitua pelos valores reais. Não versione o arquivo `.env`. Defina:
 
 - MONGO_URL: URL do MongoDB.
 - DB_NAME: nome do banco.
@@ -30,9 +30,9 @@ Crie backend/.env e não versione esse arquivo. Defina:
 - EMERGENT_LLM_KEY: chave usada pelos recursos de IA e tradução de notícias.
 - GIPHY_API_KEY: chave opcional para busca de GIFs.
 - APP_TZ: fuso horário padrão, opcional.
-- TICKET_ADMIN_USER_IDS: IDs Clerk separados por vírgula com permissão para gerenciar chamados e categorias.
+- ADMIN_USER_IDS: IDs de usuário do Clerk separados por vírgula com papel de administrador do workspace.
 
-Sem TICKET_ADMIN_USER_IDS, as rotas de alteração de chamados e criação de categorias retornam 403.
+Defina o seu ID Clerk em `ADMIN_USER_IDS` no `backend/.env` e também nas variáveis do ambiente de produção. Sem configuração, ninguém recebe privilégios administrativos (fail-closed). O ID é exibido no Clerk Dashboard em Users; ele não é o e-mail. Administradores podem criar canais, fixar mensagens, gerenciar chamados/categorias, ver estatísticas e chamados de todos e acessar canais privados e DMs. Usuários comuns podem colaborar, mas só veem conversas privadas das quais participam e chamados que abriram.
 
 ## Executar em desenvolvimento
 

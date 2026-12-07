@@ -1,23 +1,25 @@
 import pytest
 from fastapi import HTTPException
 
-from lib.ticket_permissions import require_ticket_admin
+from lib.permissions import is_admin, require_admin
 
 
-def test_ticket_admin_requires_explicit_configuration(monkeypatch):
-    monkeypatch.delenv("TICKET_ADMIN_USER_IDS", raising=False)
+def test_users_are_not_admin_by_default(monkeypatch):
+    monkeypatch.delenv("ADMIN_USER_IDS", raising=False)
+    assert not is_admin("user-1")
     with pytest.raises(HTTPException) as exc:
-        require_ticket_admin("user-1")
+        require_admin("user-1")
     assert exc.value.status_code == 403
 
 
-def test_ticket_admin_accepts_configured_user(monkeypatch):
-    monkeypatch.setenv("TICKET_ADMIN_USER_IDS", "user-1, user-2")
-    require_ticket_admin("user-2")
+def test_configured_admin_has_admin_role(monkeypatch):
+    monkeypatch.setenv("ADMIN_USER_IDS", "user-1, user-2")
+    assert is_admin("user-2")
+    require_admin("user-2")
 
 
-def test_ticket_admin_rejects_unconfigured_user(monkeypatch):
-    monkeypatch.setenv("TICKET_ADMIN_USER_IDS", "user-1")
+def test_non_admin_is_rejected(monkeypatch):
+    monkeypatch.setenv("ADMIN_USER_IDS", "user-1")
     with pytest.raises(HTTPException) as exc:
-        require_ticket_admin("user-2")
+        require_admin("user-2")
     assert exc.value.status_code == 403

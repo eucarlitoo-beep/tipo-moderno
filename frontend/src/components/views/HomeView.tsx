@@ -221,6 +221,7 @@ export function HomeView({ onOpenNav, onOpenNews }: { onOpenNav: () => void; onO
   const stats = useQuery({
     queryKey: ["ticket-stats", "home"],
     queryFn: () => apiGet<TicketStats>(`/tickets/stats?tz=${encodeURIComponent(localTz())}`),
+    enabled: me.is_admin,
     staleTime: 60_000,
   });
   const hour = new Date().getHours();
@@ -228,7 +229,7 @@ export function HomeView({ onOpenNav, onOpenNews }: { onOpenNav: () => void; onO
   const unread = channels.filter((c) => c.is_member && c.unread > 0 && !c.is_dm).slice(0, 4);
 
   const shortcuts = [
-    { id: "tickets", icon: LifeBuoy, label: "Chamados de T.I.", value: stats.data ? `${stats.data.open_now + stats.data.in_progress_now} em aberto` : "…", act: () => goToChannel("tickets") },
+    { id: "tickets", icon: LifeBuoy, label: "Chamados de T.I.", value: me.is_admin ? (stats.data ? `${stats.data.open_now + stats.data.in_progress_now} em aberto` : "…") : "Meus chamados", act: () => goToChannel("tickets") },
     { id: "news", icon: Newspaper, label: "Notícias", value: "Tecnologia e educação", act: () => onOpenNews() },
     { id: "schools", icon: GraduationCap, label: "Tecnologia nas Escolas", value: "IA, robótica, inclusão", act: () => onOpenNews("escolas") },
     { id: "health", icon: HeartPulse, label: "Saúde Mental", value: "Bem-estar e equilíbrio", act: () => onOpenNews("saude") },

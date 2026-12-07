@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 class UserOut(BaseModel):
     user_id: str
+    is_admin: bool = False
     name: str
     handle: str
     email: str = ""
