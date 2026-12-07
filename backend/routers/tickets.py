@@ -12,6 +12,7 @@ from pymongo import ReturnDocument
 from lib.auth import current_user
 from lib.dates import today_iso
 from lib.db import db
+from lib.ticket_permissions import require_ticket_admin
 from models.extras import (
     CountItem, PeriodPoint, TicketCategory, TicketCategoryCreate, TicketCreate, TicketOut,
     TicketStats, TicketUpdate,
@@ -62,7 +63,8 @@ async def list_categories(_me: dict = Depends(current_user)):
 
 
 @router.post("/categories", response_model=TicketCategory)
-async def create_category(body: TicketCategoryCreate, _me: dict = Depends(current_user)):
+async def create_category(body: TicketCategoryCreate, me: dict = Depends(current_user)):
+    require_ticket_admin(me["user_id"])
     cats = await _categories()
     name = body.name.strip()
     if any(c["name"].lower() == name.lower() for c in cats):
@@ -108,7 +110,8 @@ async def create_ticket(body: TicketCreate, me: dict = Depends(current_user)):
 
 
 @router.patch("/{ticket_id}", response_model=TicketOut)
-async def update_ticket(ticket_id: str, body: TicketUpdate, _me: dict = Depends(current_user)):
+async def update_ticket(ticket_id: str, body: TicketUpdate, me: dict = Depends(current_user)):
+    require_ticket_admin(me["user_id"])
     ticket = await db.tickets.find_one({"id": ticket_id}, {"_id": 0})
     if not ticket:
         raise HTTPException(status_code=404, detail="Chamado não encontrado")
