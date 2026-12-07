@@ -64,7 +64,7 @@ No backend, a partir da pasta backend:
 
     pytest
 
-O workflow em .github/workflows/ci.yml executa os testes unitários do backend, typecheck, lint e build do frontend. Ainda faltam testes de endpoints e specs E2E. O frontend também não possui yarn.lock; gere e versione o lockfile para tornar a instalação da CI reproduzível.
+O workflow em `.github/workflows/ci.yml` executa os testes unitários do backend, typecheck, lint e build do frontend. A instalação do frontend usa `yarn.lock` com `--frozen-lockfile` para manter as versões reproduzíveis. Ainda faltam testes de endpoints e specs E2E.
 
 ## Pendências de produto registradas
 
