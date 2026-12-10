@@ -1,6 +1,6 @@
 # Nexus
 
-Workspace colaborativo com autenticação Clerk, chat em tempo real, canais, mensagens diretas, notícias, chamados de TI, versículo do dia e recursos de IA.
+Workspace colaborativo com autenticação Clerk, chat em tempo real, canais, mensagens diretas, notícias, chamados de TI, versículo do dia, recursos de IA, emoji no perfil e tipografia personalizável.
 
 ## Tecnologias
 
@@ -27,10 +27,13 @@ Copie `backend/.env.example` para `backend/.env` e substitua pelos valores reais
 - DB_NAME: nome do banco.
 - CORS_ORIGINS: origens permitidas, separadas por vírgulas.
 - CLERK_PUBLISHABLE_KEY e CLERK_SECRET_KEY: chaves do Clerk.
+- CLERK_JWT_ISSUER: emissor esperado dos tokens Clerk, opcional; por padrão, é derivado da Publishable Key.
 - EMERGENT_LLM_KEY: chave usada pelos recursos de IA e tradução de notícias.
 - GIPHY_API_KEY: chave opcional para busca de GIFs.
 - APP_TZ: fuso horário padrão, opcional.
 - ADMIN_USER_IDS: IDs de usuário do Clerk separados por vírgula com papel de administrador do workspace.
+
+`CORS_ORIGINS` deve conter apenas as origens reais do frontend, separadas por vírgula (por exemplo, `http://localhost:3000,https://app.exemplo.com`). Em produção (`pk_live_`), essa variável é obrigatória; o backend rejeita origens curinga. Tokens de sessão são verificados contra o emissor derivado da Publishable Key do Clerk e, quando contêm `azp`, contra essa lista de origens. Configure `CLERK_JWT_ISSUER` somente se precisar sobrescrever o emissor.
 
 Defina o seu ID Clerk em `ADMIN_USER_IDS` no `backend/.env` e também nas variáveis do ambiente de produção. Sem configuração, ninguém recebe privilégios administrativos (fail-closed). O ID é exibido no Clerk Dashboard em Users; ele não é o e-mail. Administradores podem criar canais, fixar mensagens, gerenciar chamados/categorias, ver estatísticas e chamados de todos e acessar canais privados e DMs. Usuários comuns podem colaborar, mas só veem conversas privadas das quais participam e chamados que abriram.
 
@@ -64,7 +67,7 @@ No backend, a partir da pasta backend:
 
     pytest
 
-O workflow em `.github/workflows/ci.yml` executa os testes unitários do backend, typecheck, lint e build do frontend. A instalação do frontend usa `yarn.lock` com `--frozen-lockfile` para manter as versões reproduzíveis. Ainda faltam testes de endpoints e specs E2E.
+O workflow em `.github/workflows/ci.yml` executa testes unitários de permissões, autenticação e validação de uploads, além de typecheck, lint e build do frontend. A instalação do frontend usa `yarn.lock` com `--frozen-lockfile` para manter as versões reproduzíveis. Ainda faltam testes de endpoints com banco isolado e specs E2E.
 
 ## Pendências de produto registradas
 
@@ -72,6 +75,10 @@ O workflow em `.github/workflows/ci.yml` executa os testes unitários do backend
 - Adicionar leitura em voz alta às notícias.
 - Permitir salvar notícias para ler depois.
 - Enviar imagens de versículos diretamente para um canal.
+- Itens salvos e tarefas com prazo e lembretes.
+- Comentários, anexos, histórico e notificações nos chamados.
+- Tela administrativa com gestão auditável de usuários e papéis.
+- Canvas compartilhado por canal.
 
 ## Segurança operacional
 

@@ -6,6 +6,7 @@ from starlette.middleware.cors import CORSMiddleware
 import os
 import logging
 from pathlib import Path
+from lib.config import configured_cors_origins
 
 
 ROOT_DIR = Path(__file__).parent
@@ -54,7 +55,7 @@ app.include_router(api_router)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
+    allow_origins=configured_cors_origins(os.environ),
     allow_methods=["*"],
     allow_headers=["*"],
 )

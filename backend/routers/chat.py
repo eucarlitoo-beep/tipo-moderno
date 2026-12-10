@@ -13,6 +13,7 @@ from lib.auth import current_user, unique_handle
 from lib.db import db
 from lib.permissions import is_admin, require_admin
 from lib.realtime import broadcast_channel, hub
+from lib.uploads import read_limited_upload, safe_content_type
 from routers.gifs import is_giphy_url
 from models.chat import (
     ChannelCreate, ChannelOut, ChannelUpdate, DMCreate, FileMeta, MessageCreate, MessageEdit, ProfilePreferencesIn,
@@ -20,9 +21,6 @@ from models.chat import (
 )
 
 router = APIRouter()
-
-MAX_FILE_BYTES = 8 * 1024 * 1024
-
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
@@ -385,12 +383,10 @@ async def search(q: str = Query(min_length=1, max_length=100), me: dict = Depend
 # ---------------------------------------------------------------- files
 @router.post("/files", response_model=FileMeta)
 async def upload_file(file: UploadFile = File(...), me: dict = Depends(current_user)):
-    data = await file.read()
-    if len(data) > MAX_FILE_BYTES:
-        raise HTTPException(status_code=413, detail="Arquivo maior que 8 MB")
+    data = await read_limited_upload(file)
     meta = {
         "id": str(uuid.uuid4()), "name": file.filename or "arquivo",
-        "content_type": file.content_type or "application/octet-stream", "size": len(data),
+        "content_type": safe_content_type(data), "size": len(data),
     }
     await db.files.insert_one({**meta, "user_id": me["user_id"], "data": Binary(data), "created_at": now_iso()})
     return FileMeta(**meta)
@@ -413,9 +409,14 @@ async def get_file(file_id: str, download: Optional[int] = None, me: dict = Depe
             continue
     if not allowed:
         raise HTTPException(status_code=404, detail="Arquivo não encontrado")
-    disp = "attachment" if download else "inline"
+    data = bytes(doc["data"])
+    media_type = safe_content_type(data)
+    # Only signature-verified raster images are rendered inline. Everything else downloads.
+    disp = "inline" if not download and media_type.startswith("image/") else "attachment"
     return Response(
-        content=bytes(doc["data"]), media_type=doc["content_type"],
+        content=data, media_type=media_type,
         headers={"Content-Disposition": f"{disp}; filename*=UTF-8''{quote(doc['name'])}",
-                 "Cache-Control": "private, max-age=86400"},
+                 "Cache-Control": "private, no-store",
+                 "X-Content-Type-Options": "nosniff",
+                 "Content-Security-Policy": "sandbox; default-src 'none'"},
     )

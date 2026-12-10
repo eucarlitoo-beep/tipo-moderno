@@ -2,7 +2,10 @@
 are set: /api/clerk/config for the frontend, the /api/__clerk production relay
 (zero DNS per app), and the require_user dependency for protected routes."""
 
+import base64
+import binascii
 import os
+import re
 from functools import lru_cache
 
 import jwt
@@ -11,6 +14,8 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from requests.adapters import HTTPAdapter
 from starlette.concurrency import run_in_threadpool
 from urllib3.util.retry import Retry
+
+from lib.config import configured_cors_origins
 
 CLERK_FRONTEND_API = "https://frontend-api.clerk.dev"
 CLERK_BACKEND_API = "https://api.clerk.com/v1"
@@ -37,6 +42,29 @@ def _publishable_key() -> str:
 
 def _secret_key() -> str:
     return os.environ.get("CLERK_SECRET_KEY", "")
+
+
+def _jwt_issuer() -> str:
+    """Return the expected Clerk issuer, derived from the public key by default."""
+    configured = os.environ.get("CLERK_JWT_ISSUER", "").strip().rstrip("/")
+    if configured:
+        if not configured.startswith("https://"):
+            raise HTTPException(status_code=503, detail="CLERK_JWT_ISSUER deve usar HTTPS")
+        return configured
+
+    key = _publishable_key()
+    if not key.startswith(("pk_test_", "pk_live_")):
+        raise HTTPException(status_code=503, detail="CLERK_PUBLISHABLE_KEY não está configurada corretamente")
+    try:
+        encoded_domain = key.split("_", 2)[2]
+        padded = encoded_domain + ("=" * (-len(encoded_domain) % 4))
+        domain = base64.urlsafe_b64decode(padded).decode("ascii").rstrip("$")
+    except (IndexError, UnicodeDecodeError, binascii.Error):
+        domain = ""
+
+    if not domain or not re.fullmatch(r"[A-Za-z0-9.-]+(?::[0-9]{1,5})?", domain):
+        raise HTTPException(status_code=503, detail="Não foi possível determinar o emissor do Clerk")
+    return f"https://{domain}"
 
 
 def _is_production() -> bool:
@@ -111,9 +139,14 @@ def _jwks_client(secret_key: str) -> jwt.PyJWKClient:
 
 def verify_session_token(token: str) -> dict:
     """Return the verified claims of a Clerk session token, or raise 401."""
+    issuer = _jwt_issuer()
     try:
         key = _jwks_client(_secret_key()).get_signing_key_from_jwt(token).key
-        return jwt.decode(token, key=key, algorithms=["RS256"], leeway=5)
+        claims = jwt.decode(token, key=key, algorithms=["RS256"], issuer=issuer, leeway=5)
+        authorized_party = claims.get("azp")
+        if authorized_party and authorized_party not in configured_cors_origins(os.environ):
+            raise jwt.InvalidTokenError("Unauthorized party")
+        return claims
     except jwt.PyJWTError:
         raise HTTPException(status_code=401, detail="Invalid or expired session")
 

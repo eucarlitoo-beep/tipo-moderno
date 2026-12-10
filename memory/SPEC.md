@@ -15,7 +15,7 @@ channels with `auto_join: true`. WebSocket: `/api/ws?token=<clerk jwt>`.
 Profile name/email/avatar synced via POST /api/me/sync on workspace load.
 
 ## Data model (Mongo)
-- users {user_id, name, handle, email, avatar_url, color, title, status_text, status_emoji, bot, always_online?}
+- users {user_id, name, name_emoji, handle, email, avatar_url, color, title, status_text, status_emoji, bot, always_online?}
 - channels {id, name, topic, is_private, is_dm, members[], created_by, created_at, dm_key?, auto_join?}
 - messages {id, channel_id, user_id, text, parent_id|null, reply_count, reply_user_ids, last_reply_at,
   reactions[{emoji,user_ids}], files[FileMeta], mentions[user_id], pinned, pinned_by, edited, created_at(ISO str)}
@@ -54,9 +54,10 @@ Seeded messages include threads (m4 in #geral has 3 replies), reactions and pins
 ## Landing
 - "Ver intro" button removed; "Entrar" → /sign-in (existing Clerk auth).
 
-## Typography system v2 ("Nexus Type", Inter-only + Newsreader editorial)
-- UI: Inter Variable only (opsz axis → display cut at large sizes). Text features cv02/03/04/05/08/11 + ss03; headings drop cv05/cv08.
-- Editorial: Newsreader ONLY for news headlines + verse (`type-headline`). Code: JetBrains Mono.
+## Typography system v2 ("Nexus Type", per-user choice)
+- Default UI: Inter Variable (opsz axis → display cut at large sizes). Text features cv02/03/04/05/08/11 + ss03; headings drop cv05/cv08.
+- Personal settings offer Inter, Manrope, Sora and Editorial (Newsreader for headings). The selection is stored per user in the current browser; code remains JetBrains Mono.
+- Profile `name_emoji` is stored on the user record and shown beside the user's name across chat surfaces.
 - Semantic utilities in src/index.css: type-display, type-section, type-title, type-h3-lg, type-h3, type-h4, type-bar, type-wordmark, type-author, type-lead, type-reading, type-dek, type-eyebrow, type-caption, type-meta, type-kpi, type-headline.
 - Weights come from --w-display/--w-heading/--w-title/--w-strong and --track-text tokens; .dark trims weight & opens tracking.
 - News: all sources are PT-BR; backend `_translate` (news.py) auto-translates any foreign-language item via Claude (EMERGENT_LLM_KEY), cached by id; fails open.
