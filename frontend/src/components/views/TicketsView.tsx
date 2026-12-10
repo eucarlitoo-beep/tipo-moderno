@@ -13,7 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { apiGet, apiPatch, apiPost, errorMessage } from "@/lib/api";
 import type { TicketCategory, TicketCreate, TicketOut, TicketPriority, TicketStats, TicketStatus, TicketUpdate } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { UserAvatar } from "@/components/chat/Avatar";
+import { displayName, UserAvatar } from "@/components/chat/Avatar";
 import { useWorkspace } from "@/components/chat/hooks";
 import { Panel, ViewShell, localTz, relTime } from "./ViewShell";
 
@@ -327,16 +327,16 @@ function TicketRow({ t, cats, canManage }: { t: TicketOut; cats: Record<string, 
             {cat && <Pill color={cat.color} testid="ticket-row-category">{cat.name}</Pill>}
             <Pill color={PRIORITY[t.priority].color} testid="ticket-row-priority">{PRIORITY[t.priority].label}</Pill>
             {t.location && <span className="flex items-center gap-1"><MapPin className="size-3" /> {t.location}</span>}
-            {requester && <span className="flex items-center gap-1.5"><UserAvatar user={requester} size="xs" /> {requester.name}</span>}
+            {requester && <span className="flex items-center gap-1.5"><UserAvatar user={requester} size="xs" /> {displayName(requester)}</span>}
             <span>· {relTime(t.created_at)}</span>
           </div>
         </div>
         {canManage && <div className="flex flex-wrap items-center gap-2">
           <Select value={t.assignee_id ?? "none"} onValueChange={(v: string) => update.mutate({ assignee_id: v === "none" ? null : v })}>
-            <SelectTrigger size="sm" className="min-w-[150px]" data-testid={`ticket-assignee-select-${t.number}`}><SelectValue>{(v) => (v === "none" ? "Sem responsável" : users[v as string]?.name ?? "—")}</SelectValue></SelectTrigger>
+          <SelectTrigger size="sm" className="min-w-[150px]" data-testid={`ticket-assignee-select-${t.number}`}><SelectValue>{(v) => (v === "none" ? "Sem responsável" : users[v as string] ? displayName(users[v as string]) : "—")}</SelectValue></SelectTrigger>
             <SelectContent>
               <SelectItem value="none">Sem responsável</SelectItem>
-              {staff.map((u) => <SelectItem key={u.user_id} value={u.user_id}>{u.name}</SelectItem>)}
+              {staff.map((u) => <SelectItem key={u.user_id} value={u.user_id}>{displayName(u)}</SelectItem>)}
             </SelectContent>
           </Select>
           <Select value={t.status} onValueChange={(v: string) => update.mutate({ status: v as TicketStatus })}>

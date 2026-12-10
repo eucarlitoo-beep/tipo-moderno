@@ -1,22 +1,27 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useClerk } from "@clerk/react";
 import { AnimatePresence, motion } from "motion/react";
-import { AtSign, ChevronDown, Hash, Home, LifeBuoy, Lock, LogOut, MessagesSquare, Newspaper, Plus, Search, Smile, Sparkles } from "lucide-react";
+import { AtSign, ChevronDown, Hash, Home, LifeBuoy, Lock, LogOut, MessagesSquare, Newspaper, Plus, Search, Settings2, Smile, Sparkles } from "lucide-react";
 import { useTheme } from "next-themes";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { LogoMark } from "@/components/brand/Brand";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useRealtime } from "@/lib/realtime";
+import { applyTypeface, getTypeface } from "@/lib/typography";
 import type { ChannelOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { UserAvatar } from "./Avatar";
+import { displayName, UserAvatar } from "./Avatar";
+import { SettingsDialog } from "./SettingsDialog";
 import { useWorkspace } from "./hooks";
 
 function UserMenu({ onStatus, compact }: { onStatus: () => void; compact?: boolean }) {
   const { me } = useWorkspace();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const { signOut } = useClerk();
   const { resolvedTheme, setTheme } = useTheme();
+  useEffect(() => applyTypeface(getTypeface(me.user_id)), [me.user_id]);
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger
         render={<button type="button" className={cn("flex items-center gap-2.5 rounded-xl text-left transition-colors hover:bg-sidebar-accent", compact ? "p-1" : "w-full p-2")} />}
@@ -25,23 +30,26 @@ function UserMenu({ onStatus, compact }: { onStatus: () => void; compact?: boole
         <UserAvatar user={me} size={compact ? "md" : "sm"} presence />
         {!compact && (
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-semibold" data-testid="current-user-name">{me.name}</span>
+            <span className="block truncate text-sm font-semibold" data-testid="current-user-name">{displayName(me)}</span>
             <span className="block truncate text-xs text-muted-foreground">{me.status_text ? `${me.status_emoji} ${me.status_text}` : `@${me.handle}`}</span>
           </span>
         )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" side="top" className="w-60">
         <DropdownMenuLabel>
-          <span className="block text-sm font-semibold text-foreground">{me.name}</span>
+          <span className="block text-sm font-semibold text-foreground">{displayName(me)}</span>
           <span className="block font-normal text-muted-foreground">{me.email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onStatus} data-testid="set-status-btn"><Smile className="size-4" /> Definir status</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => setSettingsOpen(true)} data-testid="profile-settings-btn"><Settings2 className="size-4" /> Personalizar perfil</DropdownMenuItem>
         <DropdownMenuItem onClick={() => setTheme(resolvedTheme === "light" ? "dark" : "light")} data-testid="menu-theme-toggle"><Sparkles className="size-4" /> Tema {resolvedTheme === "light" ? "escuro" : "claro"}</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onClick={() => signOut({ redirectUrl: "/" })} data-testid="sign-out-btn"><LogOut className="size-4" /> Sair</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} me={me} />
+    </>
   );
 }
 
@@ -189,7 +197,7 @@ export function Sidebar({ onCreateChannel, onNewDM, onStatus, onNavigate }: { on
           {openDm && (
             <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="mt-1 space-y-px overflow-hidden">
               {me.is_admin ? channels.filter((c) => c.is_dm).map((c) => {
-                const label = c.members.map((id) => users[id]?.name ?? id).join(" ↔ ");
+                const label = c.members.map((id) => users[id] ? displayName(users[id]) : id).join(" ↔ ");
                 return (
                   <NavItem key={c.id} active={c.id === activeChannelId} onClick={nav(() => goToChannel(c.id))} testid={`dm-item-${c.id}`} unread={c.unread} mentions={c.mentions}>
                     <MessagesSquare className="size-3.5 shrink-0" />
@@ -201,7 +209,7 @@ export function Sidebar({ onCreateChannel, onNewDM, onStatus, onNavigate }: { on
                 return (
                   <NavItem key={u.user_id} active={!!dm && dm.id === activeChannelId} onClick={nav(() => (dm ? goToChannel(dm.id) : openDM(u.user_id)))} testid={`dm-item-${u.handle}`} unread={dm?.unread} mentions={dm?.unread}>
                     <UserAvatar user={u} size="xs" presence />
-                    <span className="truncate">{u.name}</span>
+                    <span className="truncate">{displayName(u)}</span>
                     {u.status_emoji && <span className="text-xs">{u.status_emoji}</span>}
                   </NavItem>
                 );
@@ -212,7 +220,7 @@ export function Sidebar({ onCreateChannel, onNewDM, onStatus, onNavigate }: { on
                 testid="dm-item-self"
               >
                 <UserAvatar user={me} size="xs" presence />
-                <span className="truncate">{me.name} <span className="text-muted-foreground">(você)</span></span>
+                <span className="truncate">{displayName(me)} <span className="text-muted-foreground">(você)</span></span>
               </NavItem>
             </motion.div>
           )}

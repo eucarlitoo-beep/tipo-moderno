@@ -4,6 +4,7 @@ export interface UserOut {
   user_id: string;
   is_admin: boolean;
   name: string;
+  name_emoji: string;
   handle: string;
   email: string;
   avatar_url: string;
@@ -19,6 +20,10 @@ export interface SyncIn {
   name: string;
   email: string;
   avatar_url: string;
+}
+
+export interface ProfilePreferencesIn {
+  name_emoji: string;
 }
 
 export interface StatusIn {

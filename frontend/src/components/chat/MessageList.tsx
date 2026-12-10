@@ -4,7 +4,7 @@ import { ArrowDown } from "lucide-react";
 import { dayLabel } from "@/lib/format";
 import { useTypingUsers } from "@/lib/realtime";
 import type { MessageOut } from "@/lib/types";
-import { TypingDots } from "./Avatar";
+import { displayName, TypingDots } from "./Avatar";
 import { MessageItem } from "./MessageItem";
 import { useWorkspace } from "./hooks";
 
@@ -19,7 +19,7 @@ export function shouldGroup(prev: MessageOut | undefined, m: MessageOut) {
 export function TypingLine({ channelId, parentId }: { channelId: string; parentId?: string | null }) {
   const { users } = useWorkspace();
   const ids = useTypingUsers(channelId, parentId);
-  const names = ids.map((id) => users[id]?.name.split(" ")[0] ?? "Alguém");
+  const names = ids.map((id) => displayName(users[id]).split(/\s+/).slice(0, 2).join(" "));
   const label = names.length === 1 ? `${names[0]} está digitando` : names.length === 2 ? `${names[0]} e ${names[1]} estão digitando` : "Várias pessoas estão digitando";
   return (
     <div className="h-6 px-5">

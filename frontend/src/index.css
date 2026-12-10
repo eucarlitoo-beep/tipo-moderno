@@ -9,6 +9,8 @@
    Editorial: Newsreader (news headlines + verse only) · Code: JetBrains Mono */
 @import "@fontsource-variable/inter/opsz.css";
 @import "@fontsource-variable/inter/opsz-italic.css";
+@import "@fontsource-variable/manrope/wght.css";
+@import "@fontsource-variable/sora/wght.css";
 @import "@fontsource-variable/newsreader/opsz.css";
 @import "@fontsource-variable/newsreader/opsz-italic.css";
 @import "@fontsource-variable/jetbrains-mono";
@@ -415,4 +417,19 @@
   font-family: var(--font-heading);
   font-weight: var(--w-heading);
   letter-spacing: -0.013em;
+}
+
+:root[data-typeface="manrope"] {
+  --font-sans: 'Manrope Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-heading: 'Manrope Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+:root[data-typeface="sora"] {
+  --font-sans: 'Sora Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-heading: 'Sora Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+:root[data-typeface="editorial"] {
+  --font-sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-heading: 'Newsreader Variable', Georgia, 'Times New Roman', serif;
 }

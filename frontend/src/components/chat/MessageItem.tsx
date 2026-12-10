@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { RichText, fileSize, fullDate, timeLabel } from "@/lib/format";
 import type { FileMeta, MessageOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { UserAvatar } from "./Avatar";
+import { displayName, UserAvatar } from "./Avatar";
 import { EmojiPicker, QUICK_REACTIONS } from "./EmojiPicker";
 import { GifView } from "./GifPicker";
 import { useMessageActions, useWorkspace } from "./hooks";
@@ -100,7 +100,7 @@ function MessageItemBase({ message: m, grouped = false, inThread = false, highli
       <div className="min-w-0 flex-1">
         {!grouped && (
           <div className="flex items-baseline gap-2">
-            <span className="text-[15px] type-author" data-testid="message-author">{author?.name ?? "Desconhecido"}</span>
+            <span className="text-[15px] type-author" data-testid="message-author">{displayName(author)}</span>
             {author?.bot && <span className="rounded bg-primary/15 px-1.5 py-px font-mono text-[10px] text-primary">IA</span>}
             <span className="type-caption text-muted-foreground/80" title={fullDate(m.created_at)}>{timeLabel(m.created_at)}</span>
           </div>

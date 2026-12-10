@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { UserAvatar } from "./Avatar";
+import { displayName, UserAvatar } from "./Avatar";
 import { channelLabel, useWorkspace } from "./hooks";
 
 /* ---------------- create channel ---------------- */
@@ -80,7 +80,7 @@ export function CreateChannelDialog({ open, onOpenChange }: { open: boolean; onO
                     return (
                       <button key={u.user_id} type="button" onClick={() => setMembers((m) => (on ? m.filter((x) => x !== u.user_id) : [...m, u.user_id]))} data-testid={`invite-member-${u.handle}`} className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition-colors", on ? "bg-primary/10" : "hover:bg-muted")}>
                         <UserAvatar user={u} size="xs" />
-                        <span className="flex-1">{u.name}</span>
+                        <span className="flex-1">{displayName(u)}</span>
                         {on && <Check className="size-4 text-primary" />}
                       </button>
                     );
@@ -128,7 +128,7 @@ export function NewDMDialog({ open, onOpenChange }: { open: boolean; onOpenChang
             >
               <UserAvatar user={u} presence />
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium">{u.name}</span>
+                <span className="block text-sm font-medium">{displayName(u)}</span>
                 <span className="block truncate text-xs text-muted-foreground">{u.title || `@${u.handle}`}</span>
               </span>
               <span className="font-mono text-[10px] text-muted-foreground">{u.online ? "online" : "offline"}</span>
@@ -176,7 +176,7 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
               {people.map((u) => (
                 <ResultRow key={u.user_id} onClick={() => { openDM(u.user_id); onOpenChange(false); }} testid={`search-person-${u.handle}`}>
                   <UserAvatar user={u} size="sm" presence />
-                  <span className="text-sm font-medium">{u.name}</span>
+                  <span className="text-sm font-medium">{displayName(u)}</span>
                   <span className="font-mono text-xs text-muted-foreground">@{u.handle}</span>
                 </ResultRow>
               ))}
@@ -200,7 +200,7 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
                   <UserAvatar user={users[m.user_id]} size="sm" />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <span className="font-semibold text-foreground">{users[m.user_id]?.name}</span>
+                      <span className="font-semibold text-foreground">{displayName(users[m.user_id])}</span>
                       <span>em {byId[m.channel_id]?.is_dm ? "DM" : `#${channelLabel(byId[m.channel_id], me.user_id, users)}`}</span>
                       {m.parent_id && <span className="flex items-center gap-1"><MessageSquareText className="size-3" /> thread</span>}
                       <span className="ml-auto font-mono">{fullDate(m.created_at)}</span>

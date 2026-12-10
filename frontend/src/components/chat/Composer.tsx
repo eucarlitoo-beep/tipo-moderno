@@ -8,7 +8,7 @@ import { useRealtime } from "@/lib/realtime";
 import { fileSize } from "@/lib/format";
 import type { FileMeta, GifMeta, UserOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { UserAvatar } from "./Avatar";
+import { displayName, UserAvatar } from "./Avatar";
 import { EmojiPicker } from "./EmojiPicker";
 import { GifPicker } from "./GifPicker";
 import { useSendMessage, useWorkspace } from "./hooks";
@@ -185,7 +185,7 @@ export function Composer({ channelId, parentId = null, placeholder, testid }: Pr
                 className={cn("flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm transition-colors", i === mentionIdx ? "bg-primary/15 text-foreground" : "hover:bg-muted")}
               >
                 <UserAvatar user={u} size="sm" presence />
-                <span className="font-medium">{u.name}</span>
+                <span className="font-medium">{displayName(u)}</span>
                 <span className="font-mono text-xs text-muted-foreground">@{u.handle}</span>
               </button>
             ))}

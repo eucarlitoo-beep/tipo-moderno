@@ -241,7 +241,7 @@ export function HomeView({ onOpenNav, onOpenNews }: { onOpenNav: () => void; onO
         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
           <p className="text-sm text-muted-foreground">{new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" })}</p>
           <h2 className="type-title" data-testid="home-greeting">
-            {greet}, <span className="text-primary text-glow">{me.name.split(" ")[0]}</span>.
+            {greet}, <span className="text-primary text-glow">{me.name_emoji && `${me.name_emoji} `}{me.name.split(" ")[0]}</span>.
           </h2>
         </motion.div>
 

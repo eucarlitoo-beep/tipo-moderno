@@ -4,7 +4,7 @@ import { AtSign, Hash, Menu } from "lucide-react";
 import { apiGet } from "@/lib/api";
 import { RichText, fullDate } from "@/lib/format";
 import type { MessageOut } from "@/lib/types";
-import { UserAvatar } from "./Avatar";
+import { displayName, UserAvatar } from "./Avatar";
 import { channelLabel, useWorkspace } from "./hooks";
 
 export function MentionsView({ onOpenNav }: { onOpenNav: () => void }) {
@@ -49,7 +49,7 @@ export function MentionsView({ onOpenNav }: { onOpenNav: () => void }) {
                 <UserAvatar user={users[m.user_id]} />
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                    <span className="text-sm font-semibold text-foreground">{users[m.user_id]?.name}</span>
+                    <span className="text-sm font-semibold text-foreground">{displayName(users[m.user_id])}</span>
                     mencionou você em
                     <span className="flex items-center gap-0.5 font-medium text-primary"><Hash className="size-3" />{channelLabel(ch, me.user_id, users)}</span>
                     <span className="ml-auto font-mono">{fullDate(m.created_at)}</span>

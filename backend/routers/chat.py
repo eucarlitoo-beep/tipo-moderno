@@ -15,7 +15,7 @@ from lib.permissions import is_admin, require_admin
 from lib.realtime import broadcast_channel, hub
 from routers.gifs import is_giphy_url
 from models.chat import (
-    ChannelCreate, ChannelOut, ChannelUpdate, DMCreate, FileMeta, MessageCreate, MessageEdit,
+    ChannelCreate, ChannelOut, ChannelUpdate, DMCreate, FileMeta, MessageCreate, MessageEdit, ProfilePreferencesIn,
     MessageOut, ReactionIn, SearchOut, StatusIn, SyncIn, ThreadOut, UserOut,
 )
 
@@ -81,6 +81,17 @@ async def sync_me(body: SyncIn, me: dict = Depends(current_user)):
     update = {"name": body.name.strip(), "email": body.email, "avatar_url": body.avatar_url}
     if me["handle"].startswith("membro.") or me["name"] != update["name"]:
         update["handle"] = await unique_handle(update["name"], me["user_id"])
+    await db.users.update_one({"user_id": me["user_id"]}, {"$set": update})
+    doc = {**me, **update}
+    public_user = user_out(doc).model_dump()
+    public_user["email"] = ""
+    await hub.send({"type": "user.updated", "user": public_user})
+    return user_out(doc)
+
+
+@router.patch("/me/preferences", response_model=UserOut)
+async def update_profile_preferences(body: ProfilePreferencesIn, me: dict = Depends(current_user)):
+    update = {"name_emoji": body.name_emoji.strip()}
     await db.users.update_one({"user_id": me["user_id"]}, {"$set": update})
     doc = {**me, **update}
     public_user = user_out(doc).model_dump()

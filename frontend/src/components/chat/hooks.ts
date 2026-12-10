@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { apiDelete, apiGet, apiPatch, apiPost, errorMessage } from "@/lib/api";
 import type { ChannelOut, MessageCreate, MessageOut, RightPanel, ThreadOut, UserOut } from "@/lib/types";
+import { displayName } from "./Avatar";
 
 export interface WorkspaceCtx {
   me: UserOut;
@@ -47,7 +48,7 @@ export function channelLabel(ch: ChannelOut | undefined, meId: string, users: Re
   if (!ch) return "";
   if (ch.is_dm) {
     const other = ch.members.find((m) => m !== meId) ?? meId;
-    return users[other]?.name ?? "Mensagem direta";
+    return users[other] ? displayName(users[other]) : "Mensagem direta";
   }
   return ch.name;
 }

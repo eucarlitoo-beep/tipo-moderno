@@ -9,7 +9,7 @@ import { RichText, fullDate, timeLabel } from "@/lib/format";
 import type { AIMessage, ChannelOut, MessageOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { TypingDots, UserAvatar } from "./Avatar";
+import { displayName, TypingDots, UserAvatar } from "./Avatar";
 import { Composer } from "./Composer";
 import { MessageItem } from "./MessageItem";
 import { TypingLine, shouldGroup } from "./MessageList";
@@ -149,7 +149,7 @@ function AIPanel({ channel, parentId, preset, onClose }: { channel: ChannelOut; 
       <div ref={scroller} className="scroll-thin min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
         <div className="relative overflow-hidden rounded-2xl border border-primary/25 bg-primary/5 p-4">
           <div className="pointer-events-none absolute -top-10 -right-10 size-32 rounded-full bg-primary/20 blur-3xl" />
-          <p className="flex items-center gap-2 font-heading font-semibold"><Bot className="size-4 text-primary" /> Olá, {me.name.split(" ")[0]}!</p>
+          <p className="flex items-center gap-2 font-heading font-semibold"><Bot className="size-4 text-primary" /> Olá, {me.name_emoji && `${me.name_emoji} `}{me.name.split(" ")[0]}!</p>
           <p className="mt-1 text-sm text-muted-foreground">Pergunte qualquer coisa sobre {label}. Eu leio a conversa e respondo em segundos.</p>
           <div className="mt-3 flex flex-wrap gap-1.5">
             {PRESETS.map((p) => (
@@ -232,7 +232,7 @@ function PinsPanel({ channel, onClose }: { channel: ChannelOut; onClose: () => v
             >
               <div className="mb-1 flex items-center gap-2">
                 <UserAvatar user={users[m.user_id]} size="xs" />
-                <span className="text-sm font-semibold">{users[m.user_id]?.name}</span>
+                <span className="text-sm font-semibold">{displayName(users[m.user_id])}</span>
                 <span className="ml-auto font-mono text-[10px] text-muted-foreground">{fullDate(m.created_at)}</span>
               </div>
               <div className="line-clamp-4 text-sm text-foreground/85"><RichText text={m.text} handles={handles} /></div>
@@ -273,7 +273,7 @@ function MembersPanel({ channel, onClose }: { channel: ChannelOut; onClose: () =
             <button key={u.user_id} type="button" onClick={() => u.user_id !== me.user_id && openDM(u.user_id)} data-testid={`member-row-${u.user_id}`} className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted">
               <UserAvatar user={u} size="sm" presence />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">{u.name}{u.user_id === me.user_id && <span className="text-muted-foreground"> (você)</span>}</span>
+                <span className="block truncate text-sm font-medium">{displayName(u)}{u.user_id === me.user_id && <span className="text-muted-foreground"> (você)</span>}</span>
                 <span className="block truncate text-xs text-muted-foreground">{u.status_text ? `${u.status_emoji} ${u.status_text}` : u.title || `@${u.handle}`}</span>
               </span>
             </button>

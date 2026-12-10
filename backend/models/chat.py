@@ -9,6 +9,7 @@ class UserOut(BaseModel):
     user_id: str
     is_admin: bool = False
     name: str
+    name_emoji: str = ""
     handle: str
     email: str = ""
     avatar_url: str = ""
@@ -24,6 +25,10 @@ class SyncIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     email: str = ""
     avatar_url: str = ""
+
+
+class ProfilePreferencesIn(BaseModel):
+    name_emoji: str = Field(default="", max_length=8)
 
 
 class StatusIn(BaseModel):

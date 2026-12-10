@@ -8,6 +8,11 @@ export function initials(name: string) {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("") || "?";
 }
 
+export function displayName(user?: Pick<UserOut, "name" | "name_emoji"> | null) {
+  if (!user) return "Desconhecido";
+  return user.name_emoji ? `${user.name_emoji} ${user.name}` : user.name;
+}
+
 export function UserAvatar({ user, size = "md", presence = false, className }: { user?: UserOut; size?: keyof typeof SIZES; presence?: boolean; className?: string }) {
   const color = user?.color ?? "#64748B";
   return (
