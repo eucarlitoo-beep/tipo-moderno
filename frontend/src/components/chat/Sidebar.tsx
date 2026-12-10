@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useClerk } from "@clerk/react";
 import { AnimatePresence, motion } from "motion/react";
-import { AtSign, ChevronDown, Hash, Home, LifeBuoy, Lock, LogOut, MessagesSquare, Newspaper, Plus, Search, Settings2, Smile, Sparkles } from "lucide-react";
+import { AtSign, Bookmark, ChevronDown, Hash, Home, LifeBuoy, Link2, ListTodo, Lock, LogOut, MessagesSquare, Newspaper, Plus, Search, Settings2, Smile, Sparkles } from "lucide-react";
 import { useTheme } from "next-themes";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { LogoMark } from "@/components/brand/Brand";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useRealtime } from "@/lib/realtime";
+import { apiGet } from "@/lib/api";
 import { applyTypeface, getTypeface } from "@/lib/typography";
-import type { ChannelOut } from "@/lib/types";
+import type { ActivityOut, ChannelOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { displayName, UserAvatar } from "./Avatar";
 import { SettingsDialog } from "./SettingsDialog";
@@ -55,15 +57,18 @@ function UserMenu({ onStatus, compact }: { onStatus: () => void; compact?: boole
 
 /** Narrow icon rail (desktop). */
 export function Rail({ onStatus }: { onStatus: () => void }) {
-  const { activeChannelId, chatChannelId, goToChannel, openSearch, channels } = useWorkspace();
-  const mentions = channels.reduce((n, c) => n + c.mentions, 0);
-  const special = ["home", "activity", "news", "tickets"];
+  const { me, activeChannelId, chatChannelId, goToChannel, openSearch, channels } = useWorkspace();
+  const { data: unreadActivity = [] } = useQuery({ queryKey: ["activity", "unread"], queryFn: () => apiGet<ActivityOut[]>("/activity?filter=unread"), refetchInterval: 60_000 });
+  const special = ["home", "activity", "news", "tickets", "saved", "tasks", "integrations"];
   const items = [
     { id: "home", icon: Home, label: "Início", active: activeChannelId === "home", act: () => goToChannel("") },
     { id: "chat", icon: MessagesSquare, label: "Chat", active: !!activeChannelId && !special.includes(activeChannelId), act: () => goToChannel(chatChannelId ?? "") },
     { id: "tickets", icon: LifeBuoy, label: "Chamados", active: activeChannelId === "tickets", act: () => goToChannel("tickets") },
+    { id: "saved", icon: Bookmark, label: "Salvos", active: activeChannelId === "saved", act: () => goToChannel("saved") },
+    { id: "tasks", icon: ListTodo, label: "Tarefas", active: activeChannelId === "tasks", act: () => goToChannel("tasks") },
     { id: "news", icon: Newspaper, label: "Notícias", active: activeChannelId === "news", act: () => goToChannel("news") },
-    { id: "activity", icon: AtSign, label: "Atividade", active: activeChannelId === "activity", act: () => goToChannel("activity"), badge: mentions },
+    { id: "activity", icon: AtSign, label: "Atividade", active: activeChannelId === "activity", act: () => goToChannel("activity"), badge: unreadActivity.length },
+    ...(me.is_admin ? [{ id: "integrations", icon: Link2, label: "Integrações", active: activeChannelId === "integrations", act: () => goToChannel("integrations") }] : []),
     { id: "search", icon: Search, label: "Buscar", active: false, act: openSearch },
   ];
   return (
@@ -168,12 +173,15 @@ export function Sidebar({ onCreateChannel, onNewDM, onStatus, onNavigate }: { on
           <NavItem active={activeChannelId === "tickets"} onClick={nav(() => goToChannel("tickets"))} testid="sidebar-tickets-btn">
             <LifeBuoy className="size-4" /> Chamados de T.I.
           </NavItem>
+          <NavItem active={activeChannelId === "saved"} onClick={nav(() => goToChannel("saved"))} testid="sidebar-saved-btn"><Bookmark className="size-4" /> Itens salvos</NavItem>
+          <NavItem active={activeChannelId === "tasks"} onClick={nav(() => goToChannel("tasks"))} testid="sidebar-tasks-btn"><ListTodo className="size-4" /> Tarefas</NavItem>
           <NavItem active={activeChannelId === "news"} onClick={nav(() => goToChannel("news"))} testid="sidebar-news-btn">
             <Newspaper className="size-4" /> Notícias
           </NavItem>
           <NavItem active={activeChannelId === "activity"} onClick={nav(() => goToChannel("activity"))} testid="sidebar-activity-btn">
             <AtSign className="size-4" /> Atividade
           </NavItem>
+          {me.is_admin && <NavItem active={activeChannelId === "integrations"} onClick={nav(() => goToChannel("integrations"))} testid="sidebar-integrations-btn"><Link2 className="size-4" /> Integrações</NavItem>}
         </div>
       </div>
 

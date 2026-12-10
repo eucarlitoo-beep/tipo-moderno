@@ -39,6 +39,22 @@ INDEXES: dict[str, list[IndexModel]] = {
     "news_translations": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
     "news_articles": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
     "ai_messages": [IndexModel([("user_id", ASCENDING), ("channel_id", ASCENDING), ("created_at", ASCENDING)], name="user_channel_created")],
+    "saved_items": [
+        IndexModel([("id", ASCENDING)], name="id", unique=True),
+        IndexModel([("user_id", ASCENDING), ("kind", ASCENDING), ("completed", ASCENDING), ("updated_at", DESCENDING)], name="saved_user_kind_updated"),
+        IndexModel([("user_id", ASCENDING), ("message_id", ASCENDING)], name="saved_user_message", unique=True, partialFilterExpression={"message_id": {"$type": "string"}}),
+        IndexModel([("user_id", ASCENDING), ("file_id", ASCENDING)], name="saved_user_file", unique=True, partialFilterExpression={"file_id": {"$type": "string"}}),
+    ],
+    "activity": [
+        IndexModel([("id", ASCENDING)], name="id", unique=True),
+        IndexModel([("user_id", ASCENDING), ("read", ASCENDING), ("created_at", DESCENDING)], name="activity_user_read_created"),
+    ],
+    "notification_preferences": [IndexModel([("user_id", ASCENDING), ("channel_id", ASCENDING)], name="notification_user_channel", unique=True)],
+    "google_connections": [IndexModel([("user_id", ASCENDING)], name="google_user", unique=True)],
+    "integration_oauth_states": [
+        IndexModel([("state", ASCENDING)], name="oauth_state", unique=True),
+        IndexModel([("expires_at", ASCENDING)], name="oauth_state_expiry", expireAfterSeconds=0),
+    ],
 }
 
 

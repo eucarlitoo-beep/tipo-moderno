@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { getAuthToken } from "@/lib/api";
-import type { MessageOut, ThreadOut, UserOut } from "@/lib/types";
+import type { ActivityOut, MessageOut, ThreadOut, UserOut } from "@/lib/types";
 
 type TypingMap = Record<string, Record<string, number>>; // key -> user_id -> expiresAt
 
@@ -90,6 +90,14 @@ export function RealtimeProvider({ meId, activeChannelId, children }: { meId: st
         qc.invalidateQueries({ queryKey: ["pins", channelId] });
       } else if (type === "channel.updated") {
         qc.invalidateQueries({ queryKey: ["channels"] });
+      } else if (type === "activity.new") {
+        const item = data.activity as ActivityOut;
+        qc.invalidateQueries({ queryKey: ["activity"] });
+        if (item.kind !== "mention") toast(item.title, { description: item.body || undefined });
+      } else if (type === "call.started") {
+        const channelId = data.channel_id as string;
+        const media = data.media === "video" ? "vídeo" : "áudio";
+        toast(`Chamada de ${media} iniciada`, { description: "Um canal está chamando. Entre para participar.", action: { label: "Entrar", onClick: () => window.dispatchEvent(new CustomEvent("app.call.join", { detail: { channelId, video: media === "vídeo" } })) } });
       } else if (type === "presence") {
         const uid = data.user_id as string;
         const online = data.online as boolean;

@@ -1,0 +1,226 @@
+"""Saved messages, personal tasks, activity feed, and per-channel notification controls."""
+
+import uuid
+from datetime import datetime, timezone
+from typing import Literal, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from lib.auth import current_user
+from lib.db import db
+from lib.permissions import is_admin
+from lib.realtime import hub
+from models.extras import ActivityOut, NotificationPreferenceIn, SavedItemCreate, SavedItemOut, SavedItemUpdate
+
+router = APIRouter(tags=["productivity"])
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+async def _accessible_message(message_id: str, user_id: str) -> tuple[dict, dict]:
+    message = await db.messages.find_one({"id": message_id}, {"_id": 0})
+    if not message:
+        raise HTTPException(status_code=404, detail="Mensagem não encontrada")
+    channel = await db.channels.find_one({"id": message["channel_id"]}, {"_id": 0})
+    if not channel or ((channel.get("is_private") or channel.get("is_dm")) and user_id not in channel.get("members", []) and not is_admin(user_id)):
+        raise HTTPException(status_code=404, detail="Mensagem não encontrada")
+    return message, channel
+
+
+async def create_activity(user_id: str, kind: str, title: str, body: str = "", **refs) -> dict:
+    item = {
+        "id": str(uuid.uuid4()), "user_id": user_id, "kind": kind, "title": title[:160],
+        "body": body[:500], "actor_id": refs.get("actor_id", ""), "channel_id": refs.get("channel_id"),
+        "message_id": refs.get("message_id"), "ticket_id": refs.get("ticket_id"), "read": False,
+        "created_at": now_iso(),
+    }
+    await db.activity.insert_one(dict(item))
+    await hub.send({"type": "activity.new", "activity": ActivityOut(**item).model_dump()}, [user_id])
+    return item
+
+
+async def notify_message_recipients(channel: dict, message: dict) -> None:
+    """Persist mentions, DM and thread notifications while respecting channel preferences."""
+    author_id = message["user_id"]
+    mentions = set(message.get("mentions", [])) - {author_id}
+    recipients = set(mentions)
+    kind_by_user = {uid: "mention" for uid in mentions}
+    if channel.get("is_dm"):
+        for uid in channel.get("members", []):
+            if uid != author_id:
+                recipients.add(uid)
+                kind_by_user.setdefault(uid, "dm")
+    if message.get("parent_id"):
+        parent = await db.messages.find_one({"id": message["parent_id"]}, {"_id": 0, "user_id": 1, "reply_user_ids": 1})
+        if parent:
+            thread_people = set(parent.get("reply_user_ids", [])) | {parent.get("user_id", "")}
+            for uid in thread_people - {author_id}:
+                recipients.add(uid)
+                kind_by_user.setdefault(uid, "reply")
+
+    if not recipients:
+        return
+    prefs = await db.notification_preferences.find(
+        {"user_id": {"$in": list(recipients)}, "channel_id": channel["id"]}, {"_id": 0}
+    ).to_list(len(recipients))
+    modes = {p["user_id"]: p["mode"] for p in prefs}
+    author = await db.users.find_one({"user_id": author_id}, {"_id": 0, "name": 1})
+    author_name = author.get("name", "Alguém") if author else "Alguém"
+    snippet = (message.get("text") or "Compartilhou um arquivo")[:180]
+    for uid in recipients:
+        mode = modes.get(uid, "all")
+        if mode == "muted" or (mode == "mentions" and uid not in mentions):
+            continue
+        kind = kind_by_user.get(uid, "mention")
+        await create_activity(
+            uid, kind, f"{author_name} mencionou você" if kind == "mention" else f"Nova atividade de {author_name}",
+            snippet, actor_id=author_id, channel_id=channel["id"], message_id=message["id"],
+        )
+
+
+@router.get("/saved", response_model=list[SavedItemOut])
+async def list_saved_items(
+    kind: Optional[Literal["saved", "task"]] = None,
+    completed: Optional[bool] = None,
+    me: dict = Depends(current_user),
+):
+    query: dict = {"user_id": me["user_id"]}
+    if kind:
+        query["kind"] = kind
+    if completed is not None:
+        query["completed"] = completed
+    docs = await db.saved_items.find(query, {"_id": 0}).sort("updated_at", -1).to_list(500)
+    return [SavedItemOut(**doc) for doc in docs]
+
+
+@router.post("/saved", response_model=SavedItemOut)
+async def save_item(body: SavedItemCreate, me: dict = Depends(current_user)):
+    if bool(body.message_id) == bool(body.file_id):
+        raise HTTPException(status_code=422, detail="Informe uma mensagem ou um arquivo para salvar")
+    user_id = me["user_id"]
+    query: dict = {"user_id": user_id, "message_id": body.message_id} if body.message_id else {"user_id": user_id, "file_id": body.file_id}
+    channel_id = None
+    source_message_id = None
+    if body.message_id:
+        message, channel = await _accessible_message(body.message_id, user_id)
+        channel_id = channel["id"]
+        default_title = (message.get("text") or "Mensagem salva").strip()[:160]
+    else:
+        file_doc = await db.files.find_one({"id": body.file_id}, {"_id": 0, "id": 1, "name": 1, "user_id": 1})
+        if not file_doc:
+            raise HTTPException(status_code=404, detail="Arquivo não encontrado")
+        refs = await db.messages.find({"files.id": body.file_id}, {"_id": 0, "id": 1, "channel_id": 1}).to_list(100)
+        accessible = file_doc.get("user_id") == user_id
+        for ref in refs:
+            try:
+                await _accessible_message(ref["id"], user_id)
+                channel_id = ref["channel_id"]
+                source_message_id = ref["id"]
+                accessible = True
+                break
+            except (HTTPException, KeyError):
+                continue
+        if not accessible:
+            raise HTTPException(status_code=404, detail="Arquivo não encontrado")
+        default_title = file_doc.get("name", "Arquivo salvo")
+
+    existing = await db.saved_items.find_one(query, {"_id": 0})
+    if existing:
+        existing.update({"kind": body.kind, "title": body.title.strip() or existing.get("title") or default_title,
+                         "note": body.note, "due_at": body.due_at, "updated_at": now_iso()})
+        await db.saved_items.update_one({"id": existing["id"]}, {"$set": existing})
+        return SavedItemOut(**existing)
+    doc = {
+        "id": str(uuid.uuid4()), "user_id": user_id, "kind": body.kind,
+        **({"message_id": body.message_id} if body.message_id else {"file_id": body.file_id}),
+        **({"source_message_id": source_message_id} if source_message_id else {}),
+        "channel_id": channel_id, "title": body.title.strip() or default_title, "note": body.note,
+        "due_at": body.due_at, "completed": False, "created_at": now_iso(), "updated_at": now_iso(),
+    }
+    await db.saved_items.insert_one(dict(doc))
+    return SavedItemOut(**doc)
+
+
+@router.patch("/saved/{item_id}", response_model=SavedItemOut)
+async def update_saved_item(item_id: str, body: SavedItemUpdate, me: dict = Depends(current_user)):
+    item = await db.saved_items.find_one({"id": item_id, "user_id": me["user_id"]}, {"_id": 0})
+    if not item:
+        raise HTTPException(status_code=404, detail="Item não encontrado")
+    changes = body.model_dump(exclude_unset=True)
+    if changes.get("due_at") == "":
+        changes["due_at"] = None
+    if "completed" in changes:
+        changes["completed_at"] = now_iso() if changes["completed"] else None
+    changes["updated_at"] = now_iso()
+    item.update(changes)
+    await db.saved_items.update_one({"id": item_id, "user_id": me["user_id"]}, {"$set": changes})
+    return SavedItemOut(**item)
+
+
+@router.delete("/saved/{item_id}")
+async def delete_saved_item(item_id: str, me: dict = Depends(current_user)):
+    result = await db.saved_items.delete_one({"id": item_id, "user_id": me["user_id"]})
+    if not result.deleted_count:
+        raise HTTPException(status_code=404, detail="Item não encontrado")
+    return {"ok": True}
+
+
+@router.get("/activity", response_model=list[ActivityOut])
+async def list_activity(
+    filter: Literal["all", "unread", "mentions", "dms", "replies", "tickets"] = Query("all"),
+    me: dict = Depends(current_user),
+):
+    query: dict = {"user_id": me["user_id"]}
+    if filter == "unread":
+        query["read"] = False
+    elif filter != "all":
+        query["kind"] = {"mentions": "mention", "dms": "dm", "replies": "reply", "tickets": "ticket"}[filter]
+    docs = await db.activity.find(query, {"_id": 0}).sort("created_at", -1).to_list(200)
+    if not is_admin(me["user_id"]):
+        visible = []
+        for item in docs:
+            if item.get("channel_id"):
+                channel = await db.channels.find_one({"id": item["channel_id"]}, {"_id": 0, "members": 1, "is_private": 1, "is_dm": 1})
+                if not channel or ((channel.get("is_private") or channel.get("is_dm")) and me["user_id"] not in channel.get("members", [])):
+                    continue
+            visible.append(item)
+        docs = visible
+    return [ActivityOut(**doc) for doc in docs]
+
+
+@router.patch("/activity/{activity_id}")
+async def mark_activity_read(activity_id: str, me: dict = Depends(current_user)):
+    result = await db.activity.update_one({"id": activity_id, "user_id": me["user_id"]}, {"$set": {"read": True}})
+    if not result.matched_count:
+        raise HTTPException(status_code=404, detail="Notificação não encontrada")
+    return {"ok": True}
+
+
+@router.post("/activity/read")
+async def mark_all_activity_read(me: dict = Depends(current_user)):
+    await db.activity.update_many({"user_id": me["user_id"], "read": False}, {"$set": {"read": True}})
+    return {"ok": True}
+
+
+@router.get("/notifications/preferences")
+async def list_notification_preferences(me: dict = Depends(current_user)):
+    return await db.notification_preferences.find({"user_id": me["user_id"]}, {"_id": 0, "channel_id": 1, "mode": 1}).to_list(500)
+
+
+@router.put("/notifications/preferences")
+async def set_notification_preference(body: NotificationPreferenceIn, me: dict = Depends(current_user)):
+    await _accessible_channel(body.channel_id, me["user_id"])
+    await db.notification_preferences.update_one(
+        {"user_id": me["user_id"], "channel_id": body.channel_id},
+        {"$set": {"mode": body.mode}}, upsert=True,
+    )
+    return {"channel_id": body.channel_id, "mode": body.mode}
+
+
+async def _accessible_channel(channel_id: str, user_id: str) -> dict:
+    channel = await db.channels.find_one({"id": channel_id}, {"_id": 0})
+    if not channel or ((channel.get("is_private") or channel.get("is_dm")) and user_id not in channel.get("members", []) and not is_admin(user_id)):
+        raise HTTPException(status_code=404, detail="Canal não encontrado")
+    return channel

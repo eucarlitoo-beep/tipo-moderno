@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "motion/react";
-import { Hash, Lock, Pin, Search, Sparkles, Users, Menu, Pencil } from "lucide-react";
+import { Bell, Hash, Lock, Pin, Search, Sparkles, Users, Menu, Pencil, Phone, Video } from "lucide-react";
 import { toast } from "sonner";
-import { apiPatch, apiPost, errorMessage } from "@/lib/api";
-import type { ChannelOut } from "@/lib/types";
+import { apiGet, apiPatch, apiPost, apiPut, errorMessage } from "@/lib/api";
+import type { ChannelOut, NotificationPreferenceIn } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { UserAvatar } from "./Avatar";
 import { Composer } from "./Composer";
+import { CallDialog } from "./CallDialog";
 import { MessageList, TypingLine } from "./MessageList";
 import { channelLabel, useMessages, useWorkspace } from "./hooks";
 
@@ -62,8 +63,24 @@ function TopicEditor({ channel }: { channel: ChannelOut }) {
 
 export function ChannelView({ channel, highlightId, onOpenNav }: { channel: ChannelOut; highlightId: string | null; onOpenNav: () => void }) {
   const { me, users, panel, openPanel, openSearch } = useWorkspace();
+  const [callMode, setCallMode] = useState<"audio" | "video" | null>(null);
   const qc = useQueryClient();
+  const preferences = useQuery({ queryKey: ["notification-preferences"], queryFn: () => apiGet<NotificationPreferenceIn[]>("/notifications/preferences") });
+  const currentPreference = preferences.data?.find((item) => item.channel_id === channel.id)?.mode ?? "all";
+  const savePreference = useMutation({
+    mutationFn: (mode: NotificationPreferenceIn["mode"]) => apiPut<NotificationPreferenceIn>("/notifications/preferences", { channel_id: channel.id, mode }),
+    onSuccess: (updated) => qc.setQueryData<NotificationPreferenceIn[]>(["notification-preferences"], (old = []) => [...old.filter((item) => item.channel_id !== channel.id), updated]),
+    onError: (error) => toast.error(errorMessage(error, "Não foi possível salvar a preferência")),
+  });
   const { data: messages = [], isLoading, isError } = useMessages(channel.id);
+  useEffect(() => {
+    const accept = (event: Event) => {
+      const detail = (event as CustomEvent<{ channelId: string; video: boolean }>).detail;
+      if (detail?.channelId === channel.id) setCallMode(detail.video ? "video" : "audio");
+    };
+    window.addEventListener("app.call.accept", accept);
+    return () => window.removeEventListener("app.call.accept", accept);
+  }, [channel.id]);
   const name = channelLabel(channel, me.user_id, users);
   const other = channel.is_dm ? users[channel.members.find((m) => m !== me.user_id) ?? me.user_id] : undefined;
   const lastId = messages[messages.length - 1]?.id;
@@ -123,6 +140,21 @@ export function ChannelView({ channel, highlightId, onOpenNav }: { channel: Chan
           </div>
         </div>
         <div className="flex items-center gap-1">
+          {channel.is_member && <>
+            <HeaderButton onClick={() => setCallMode("audio")} label="Iniciar chamada de áudio" testid="start-audio-call-btn"><Phone className="size-4" /></HeaderButton>
+            <HeaderButton onClick={() => setCallMode("video")} label="Iniciar chamada de vídeo" testid="start-video-call-btn"><Video className="size-4" /></HeaderButton>
+          </>}
+          <Popover>
+            <PopoverTrigger render={<button type="button" aria-label="Preferências de notificação do canal" title="Preferências de notificação" className={cn("grid size-8 place-items-center rounded-lg transition-colors", currentPreference === "muted" ? "bg-amber-400/10 text-amber-500" : "text-muted-foreground hover:bg-muted hover:text-foreground")} />} data-testid="channel-notification-settings">
+              <Bell className="size-4" />
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-64 space-y-1">
+              <p className="px-2 pb-1 text-sm font-semibold">Notificações neste canal</p>
+              {([ ["all", "Todas as mensagens"], ["mentions", "Somente menções"], ["muted", "Silenciar canal"] ] as const).map(([mode, label]) => (
+                <button key={mode} type="button" onClick={() => savePreference.mutate(mode)} className={cn("block w-full rounded-lg px-2 py-2 text-left text-sm", currentPreference === mode ? "bg-primary/10 text-primary" : "hover:bg-muted")}>{label}</button>
+              ))}
+            </PopoverContent>
+          </Popover>
           {!channel.is_dm && (
             <HeaderButton onClick={() => openPanel(panel?.kind === "members" ? null : { kind: "members" })} active={panel?.kind === "members"} label="Membros" testid="members-panel-btn">
               <span className="flex -space-x-1.5">
@@ -172,6 +204,7 @@ export function ChannelView({ channel, highlightId, onOpenNav }: { channel: Chan
           <Button onClick={() => join.mutate()} disabled={join.isPending} data-testid="join-channel-btn">Entrar no canal</Button>
         </div>
       )}
+      {callMode && <CallDialog channel={channel} video={callMode === "video"} open onOpenChange={(open) => { if (!open) setCallMode(null); }} />}
     </section>
   );
 }

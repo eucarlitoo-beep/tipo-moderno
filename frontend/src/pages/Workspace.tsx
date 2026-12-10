@@ -19,9 +19,11 @@ import type { WorkspaceCtx } from "@/components/chat/hooks";
 import { HomeView } from "@/components/views/HomeView";
 import { NewsView } from "@/components/views/NewsView";
 import { TicketsView } from "@/components/views/TicketsView";
+import { SavedView } from "@/components/views/SavedView";
+import { IntegrationsView } from "@/components/views/IntegrationsView";
 import type { NewsCategoryId } from "@/lib/types";
 
-const SPECIAL_VIEWS = ["home", "activity", "news", "tickets"];
+const SPECIAL_VIEWS = ["home", "activity", "news", "tickets", "saved", "tasks", "integrations"];
 
 function Splash({ label }: { label: string }) {
   return (
@@ -119,6 +121,21 @@ function SignedInWorkspace() {
     if (activeId) setLastChat(activeId);
   }, [activeId]);
 
+  useEffect(() => {
+    const accept = (event: Event) => {
+      const detail = (event as CustomEvent<{ channelId: string; video: boolean }>).detail;
+      if (!detail?.channelId) return;
+      if (activeId !== detail.channelId) {
+        navigate(`/app/${detail.channelId}`);
+        window.setTimeout(() => window.dispatchEvent(new CustomEvent("app.call.accept", { detail })), 350);
+      } else {
+        window.dispatchEvent(new CustomEvent("app.call.accept", { detail }));
+      }
+    };
+    window.addEventListener("app.call.join", accept);
+    return () => window.removeEventListener("app.call.join", accept);
+  }, [activeId, navigate]);
+
   // ⌘K / Ctrl+K search
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -195,6 +212,10 @@ function SignedInWorkspace() {
             <NewsView key={newsCategory ?? "all"} onOpenNav={openNav} initialCategory={newsCategory} />
           ) : view === "tickets" ? (
             <TicketsView onOpenNav={openNav} />
+          ) : view === "saved" || view === "tasks" ? (
+            <SavedView key={view} initialKind={view === "tasks" ? "task" : "saved"} onOpenNav={openNav} />
+          ) : view === "integrations" ? (
+            <IntegrationsView onOpenNav={openNav} />
           ) : isActivity ? (
             <MentionsView onOpenNav={openNav} />
           ) : active ? (

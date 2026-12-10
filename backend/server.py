@@ -38,11 +38,13 @@ async def root():
 
 
 from clerk_auth import clerk_router  # noqa: E402
-from routers import ai, chat, gifs, news, tickets, verse, ws  # noqa: E402
+from routers import ai, chat, gifs, integrations, news, productivity, tickets, verse, ws  # noqa: E402
 
 api_router.include_router(chat.router)
 api_router.include_router(gifs.router)
 api_router.include_router(tickets.router)
+api_router.include_router(productivity.router)
+api_router.include_router(integrations.router)
 api_router.include_router(news.router)
 api_router.include_router(verse.router)
 api_router.include_router(ai.router)

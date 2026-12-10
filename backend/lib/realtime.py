@@ -13,6 +13,32 @@ logger = logging.getLogger(__name__)
 class Hub:
     def __init__(self) -> None:
         self.conns: dict[str, set[WebSocket]] = {}
+        self.call_rooms: dict[str, set[str]] = {}
+
+    async def join_call(self, uid: str, channel_id: str, ws: WebSocket) -> list[str]:
+        members = self.call_rooms.setdefault(channel_id, set())
+        if uid not in members and len(members) >= 8:
+            raise ValueError("call_full")
+        peers = sorted(members - {uid})
+        members.add(uid)
+        await ws.send_text(json.dumps({"type": "call.joined", "channel_id": channel_id, "peers": peers}))
+        await self.send({"type": "call.peer_joined", "channel_id": channel_id, "user_id": uid}, peers)
+        return peers
+
+    async def leave_call(self, uid: str, channel_id: str) -> None:
+        members = self.call_rooms.get(channel_id)
+        if not members or uid not in members:
+            return
+        members.discard(uid)
+        if not members:
+            self.call_rooms.pop(channel_id, None)
+            return
+        await self.send({"type": "call.peer_left", "channel_id": channel_id, "user_id": uid}, members)
+
+    async def relay_call(self, uid: str, channel_id: str, target: str, signal: dict) -> None:
+        members = self.call_rooms.get(channel_id, set())
+        if uid in members and target in members and isinstance(signal, dict):
+            await self.send({"type": "call.signal", "channel_id": channel_id, "from_user_id": uid, "signal": signal}, [target])
 
     def online_ids(self) -> set[str]:
         return {uid for uid, socks in self.conns.items() if socks}

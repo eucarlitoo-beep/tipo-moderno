@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, KeyboardEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { AtSign, Bold, Code, Italic, Loader2, Paperclip, SendHorizontal, Smile, X } from "lucide-react";
+import { AtSign, AudioLines, Bold, Code, Italic, Loader2, Paperclip, SendHorizontal, Smile, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { apiUpload, errorMessage } from "@/lib/api";
 import { useRealtime } from "@/lib/realtime";
@@ -31,8 +31,18 @@ export function Composer({ channelId, parentId = null, placeholder, testid }: Pr
   const [mention, setMention] = useState<{ query: string; start: number } | null>(null);
   const [mentionIdx, setMentionIdx] = useState(0);
   const [focused, setFocused] = useState(false);
+  const [recording, setRecording] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const recorder = useRef<MediaRecorder | null>(null);
+  useEffect(() => () => {
+    const media = recorder.current;
+    if (media?.state === "recording") {
+      media.onstop = null;
+      media.stream.getTracks().forEach((track) => track.stop());
+      media.stop();
+    }
+  }, []);
 
   const candidates = useMemo<UserOut[]>(() => {
     if (!mention) return [];
@@ -155,6 +165,39 @@ export function Composer({ channelId, parentId = null, placeholder, testid }: Pr
       }
     }
     if (fileInput.current) fileInput.current.value = "";
+  };
+
+  const toggleRecording = async () => {
+    if (recorder.current?.state === "recording") {
+      recorder.current.stop();
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      toast.error("Este navegador não permite gravar áudio.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "audio/webm";
+      const media = new MediaRecorder(stream, { mimeType });
+      const chunks: BlobPart[] = [];
+      media.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+      media.onstop = () => {
+        const blob = new Blob(chunks, { type: media.mimeType || "audio/webm" });
+        stream.getTracks().forEach((track) => track.stop());
+        setRecording(false);
+        if (!blob.size) return;
+        const file = new File([blob], `audio-${Date.now()}.webm`, { type: "audio/webm" });
+        const transfer = new DataTransfer();
+        transfer.items.add(file);
+        void onFiles(transfer.files);
+      };
+      media.start();
+      recorder.current = media;
+      setRecording(true);
+    } catch {
+      toast.error("Não foi possível acessar o microfone. Confira a permissão do navegador.");
+    }
   };
 
   const canSend = (!!text.trim() || files.length > 0 || !!gif) && !uploading;
@@ -280,6 +323,9 @@ export function Composer({ channelId, parentId = null, placeholder, testid }: Pr
             />
             <button type="button" aria-label="Anexar arquivo" title="Anexar arquivo" onClick={() => fileInput.current?.click()} data-testid={`${testid}-attach-btn`} className="grid size-8 place-items-center rounded-lg text-muted-foreground transition-[color,background-color] hover:bg-primary/10 hover:text-primary">
               <Paperclip className="size-4" />
+            </button>
+            <button type="button" aria-label={recording ? "Parar e anexar áudio" : "Gravar áudio"} title={recording ? "Parar e anexar áudio" : "Gravar áudio"} onClick={() => void toggleRecording()} data-testid={`${testid}-record-audio-btn`} className={cn("grid size-8 place-items-center rounded-lg transition-colors", recording ? "animate-pulse bg-destructive/15 text-destructive" : "text-muted-foreground hover:bg-primary/10 hover:text-primary")}>
+              {recording ? <Square className="size-3.5 fill-current" /> : <AudioLines className="size-4" />}
             </button>
             <input ref={fileInput} type="file" multiple hidden onChange={(e) => onFiles(e.target.files)} data-testid={`${testid}-file-input`} />
           </div>

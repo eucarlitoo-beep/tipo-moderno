@@ -12,13 +12,21 @@ _RASTER_SIGNATURES = (
 )
 
 
-def safe_content_type(data: bytes) -> str:
+def safe_content_type(data: bytes, declared_type: str = "") -> str:
     """Trust only recognizable, passive raster formats for inline previews."""
     for signature, media_type in _RASTER_SIGNATURES:
         if data.startswith(signature):
             return media_type
     if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
+    if data.startswith(b"\x1a\x45\xdf\xa3"):
+        return "video/webm" if declared_type == "video/webm" else "audio/webm"
+    if data.startswith(b"OggS"):
+        return "audio/ogg"
+    if data.startswith(b"ID3") or (len(data) > 1 and data[0] == 0xFF and (data[1] & 0xE0) == 0xE0):
+        return "audio/mpeg"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+        return "audio/wav"
     return "application/octet-stream"
 
 

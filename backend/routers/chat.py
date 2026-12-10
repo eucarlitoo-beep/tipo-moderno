@@ -260,6 +260,8 @@ async def post_message(channel_id: str, body: MessageCreate, me: dict = Depends(
     }
     await db.messages.insert_one(dict(msg))
     await emit_message(ch, "message.new", msg)
+    from routers.productivity import notify_message_recipients
+    await notify_message_recipients(ch, msg)
     if parent:
         await db.messages.update_one(
             {"id": parent["id"]},
@@ -321,6 +323,11 @@ async def toggle_reaction(message_id: str, body: ReactionIn, me: dict = Depends(
             found["user_ids"].append(uid)
     else:
         reactions.append({"emoji": body.emoji, "user_ids": [uid]})
+        if body.emoji == "🎫":
+            existing_ticket = await db.tickets.find_one({"source_message_id": message_id}, {"_id": 0, "number": 1})
+            if not existing_ticket:
+                from routers.tickets import create_ticket_from_message
+                await create_ticket_from_message(message_id, me)
     reactions = [r for r in reactions if r["user_ids"]]
     await db.messages.update_one({"id": message_id}, {"$set": {"reactions": reactions}})
     msg["reactions"] = reactions
@@ -386,7 +393,7 @@ async def upload_file(file: UploadFile = File(...), me: dict = Depends(current_u
     data = await read_limited_upload(file)
     meta = {
         "id": str(uuid.uuid4()), "name": file.filename or "arquivo",
-        "content_type": safe_content_type(data), "size": len(data),
+        "content_type": safe_content_type(data, file.content_type or ""), "size": len(data),
     }
     await db.files.insert_one({**meta, "user_id": me["user_id"], "data": Binary(data), "created_at": now_iso()})
     return FileMeta(**meta)
@@ -410,9 +417,9 @@ async def get_file(file_id: str, download: Optional[int] = None, me: dict = Depe
     if not allowed:
         raise HTTPException(status_code=404, detail="Arquivo não encontrado")
     data = bytes(doc["data"])
-    media_type = safe_content_type(data)
-    # Only signature-verified raster images are rendered inline. Everything else downloads.
-    disp = "inline" if not download and media_type.startswith("image/") else "attachment"
+    media_type = safe_content_type(data, doc.get("content_type", ""))
+    # Only signature-verified images and audio/video containers are rendered inline.
+    disp = "inline" if not download and (media_type.startswith("image/") or media_type.startswith(("audio/", "video/"))) else "attachment"
     return Response(
         content=data, media_type=media_type,
         headers={"Content-Disposition": f"{disp}; filename*=UTF-8''{quote(doc['name'])}",

@@ -32,6 +32,41 @@ export interface StatusIn {
   title: string;
 }
 
+export interface SavedItemOut {
+  id: string;
+  user_id: string;
+  kind: "saved" | "task";
+  message_id: string | null;
+  source_message_id?: string | null;
+  file_id: string | null;
+  channel_id: string | null;
+  title: string;
+  note: string;
+  due_at: string | null;
+  completed: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ActivityOut {
+  id: string;
+  user_id: string;
+  kind: "mention" | "dm" | "reply" | "ticket" | "reminder" | "github";
+  title: string;
+  body: string;
+  actor_id: string;
+  channel_id: string | null;
+  message_id: string | null;
+  ticket_id: string | null;
+  read: boolean;
+  created_at: string;
+}
+
+export interface NotificationPreferenceIn {
+  channel_id: string;
+  mode: "all" | "mentions" | "muted";
+}
+
 export interface ChannelOut {
   id: string;
   name: string;
@@ -175,6 +210,7 @@ export interface TicketOut {
   created_at: string;
   updated_at: string;
   resolved_at: string | null;
+  source_message_id?: string | null;
 }
 
 export interface PeriodPoint {

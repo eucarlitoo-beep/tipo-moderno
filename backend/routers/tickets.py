@@ -12,7 +12,7 @@ from pymongo import ReturnDocument
 from lib.auth import current_user
 from lib.dates import today_iso
 from lib.db import db
-from lib.permissions import is_admin, require_admin
+from lib.permissions import configured_admin_ids, is_admin, require_admin
 from models.extras import (
     CountItem, PeriodPoint, TicketCategory, TicketCategoryCreate, TicketCreate, TicketOut,
     TicketStats, TicketUpdate,
@@ -108,6 +108,44 @@ async def create_ticket(body: TicketCreate, me: dict = Depends(current_user)):
         "created_at": ts, "updated_at": ts, "resolved_at": None,
     }
     await db.tickets.insert_one(dict(doc))
+    from routers.productivity import create_activity
+    for admin_id in configured_admin_ids() - {me["user_id"]}:
+        await create_activity(admin_id, "ticket", f"Novo chamado #{doc['number']}", doc["title"],
+                              actor_id=me["user_id"], ticket_id=doc["id"])
+    return TicketOut(**doc)
+
+
+@router.post("/from-message", response_model=TicketOut)
+async def create_ticket_from_message(message_id: str = Query(min_length=1), me: dict = Depends(current_user)):
+    message = await db.messages.find_one({"id": message_id}, {"_id": 0})
+    if not message:
+        raise HTTPException(status_code=404, detail="Mensagem não encontrada")
+    channel = await db.channels.find_one({"id": message["channel_id"]}, {"_id": 0})
+    if not channel or ((channel.get("is_private") or channel.get("is_dm")) and me["user_id"] not in channel.get("members", []) and not is_admin(me["user_id"])):
+        raise HTTPException(status_code=404, detail="Mensagem não encontrada")
+    existing_ticket = await db.tickets.find_one({"source_message_id": message_id}, {"_id": 0})
+    if existing_ticket:
+        if existing_ticket.get("requester_id") != me["user_id"] and not is_admin(me["user_id"]):
+            raise HTTPException(status_code=409, detail="Esta mensagem já gerou um chamado")
+        return TicketOut(**existing_ticket)
+    categories = await _categories()
+    counter = await db.counters.find_one_and_update(
+        {"_id": "tickets"}, {"$inc": {"seq": 1}}, upsert=True, return_document=ReturnDocument.AFTER,
+    )
+    source_text = message.get("text", "").strip() or "Chamado aberto a partir de um arquivo compartilhado."
+    title = source_text.splitlines()[0][:140] or "Chamado criado a partir de uma mensagem"
+    ts = now_iso()
+    doc = {
+        "id": str(uuid.uuid4()), "number": counter["seq"], "title": title, "description": source_text[:4000],
+        "category_id": categories[-1]["id"], "priority": "media", "status": "aberto", "location": "",
+        "requester_id": me["user_id"], "assignee_id": None, "source_message_id": message_id,
+        "created_at": ts, "updated_at": ts, "resolved_at": None,
+    }
+    await db.tickets.insert_one(dict(doc))
+    from routers.productivity import create_activity
+    for admin_id in configured_admin_ids() - {me["user_id"]}:
+        await create_activity(admin_id, "ticket", f"Chamado #{doc['number']} criado pela conversa", title,
+                              actor_id=me["user_id"], ticket_id=doc["id"], channel_id=channel["id"], message_id=message_id)
     return TicketOut(**doc)
 
 
@@ -128,6 +166,17 @@ async def update_ticket(ticket_id: str, body: TicketUpdate, me: dict = Depends(c
     doc = await db.tickets.find_one_and_update(
         {"id": ticket_id}, {"$set": changes}, projection={"_id": 0}, return_document=ReturnDocument.AFTER,
     )
+    if any(key in changes for key in ("status", "assignee_id")):
+        from routers.productivity import create_activity
+        recipients = {ticket["requester_id"]}
+        if ticket.get("assignee_id"):
+            recipients.add(ticket["assignee_id"])
+        if doc.get("assignee_id"):
+            recipients.add(doc["assignee_id"])
+        summary = f"Chamado #{doc['number']} atualizado: {doc['status']}"
+        for recipient in recipients - {me["user_id"]}:
+            await create_activity(recipient, "ticket", summary, doc["title"], actor_id=me["user_id"],
+                                  ticket_id=doc["id"], message_id=doc.get("source_message_id"))
     return TicketOut(**doc)
 
 

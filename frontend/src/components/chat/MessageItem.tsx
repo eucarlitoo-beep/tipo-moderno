@@ -1,13 +1,16 @@
 import { memo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import { Download, FileText, MessageSquareText, MoreHorizontal, Pencil, Pin, SmilePlus, Trash2, X } from "lucide-react";
+import { Bookmark, Download, FileText, LifeBuoy, ListTodo, MessageSquareText, MoreHorizontal, Pencil, Pin, SmilePlus, Trash2, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { RichText, fileSize, fullDate, timeLabel } from "@/lib/format";
-import type { FileMeta, MessageOut } from "@/lib/types";
+import type { FileMeta, MessageOut, SavedItemOut, TicketOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { apiPost } from "@/lib/api";
+import { toast } from "sonner";
 import { displayName, UserAvatar } from "./Avatar";
 import { EmojiPicker, QUICK_REACTIONS } from "./EmojiPicker";
 import { GifView } from "./GifPicker";
@@ -15,16 +18,32 @@ import { useMessageActions, useWorkspace } from "./hooks";
 
 function Attachments({ files }: { files: FileMeta[] }) {
   const [preview, setPreview] = useState<FileMeta | null>(null);
+  const qc = useQueryClient();
   if (!files.length) return null;
+  const saveFile = async (f: FileMeta) => {
+    try {
+      await apiPost<SavedItemOut>("/saved", { file_id: f.id, title: f.name });
+      await qc.invalidateQueries({ queryKey: ["saved"] });
+      toast.success("Arquivo salvo");
+    } catch { toast.error("Não foi possível salvar o arquivo"); }
+  };
+  const fileAction = (f: FileMeta) => (
+    <button type="button" aria-label="Salvar arquivo" title="Salvar arquivo" onClick={() => void saveFile(f)} className="rounded-lg p-2 text-muted-foreground hover:bg-primary/10 hover:text-primary"><Bookmark className="size-4" /></button>
+  );
   return (
     <div className="mt-2 flex flex-wrap gap-2">
       {files.map((f) =>
         f.content_type.startsWith("image/") ? (
-          <button key={f.id} type="button" onClick={() => setPreview(f)} data-testid={`attachment-image-${f.id}`} className="group/img relative overflow-hidden rounded-xl border border-border">
-            <img src={`/api/files/${f.id}`} alt={f.name} className="max-h-60 max-w-[min(360px,70vw)] object-cover transition-transform duration-300 group-hover/img:scale-[1.03]" loading="lazy" />
-          </button>
+          <div key={f.id} className="relative inline-flex flex-col overflow-hidden rounded-xl border border-border">
+            <button type="button" onClick={() => setPreview(f)} data-testid={`attachment-image-${f.id}`} className="group/img overflow-hidden">
+              <img src={`/api/files/${f.id}`} alt={f.name} className="max-h-60 max-w-[min(360px,70vw)] object-cover transition-transform duration-300 group-hover/img:scale-[1.03]" loading="lazy" />
+            </button>
+            <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-muted-foreground"><span className="max-w-48 truncate">{f.name}</span>{fileAction(f)}</div>
+          </div>
         ) : (
-          <a key={f.id} href={`/api/files/${f.id}?download=1`} data-testid={`attachment-file-${f.id}`} className="flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2 transition-[border-color,transform] hover:-translate-y-0.5 hover:border-primary/40">
+          <div key={f.id} className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2">
+          {f.content_type.startsWith("audio/") ? <audio controls preload="metadata" className="max-w-[min(320px,60vw)]" src={`/api/files/${f.id}`} aria-label={f.name} /> : f.content_type.startsWith("video/") ? <video controls preload="metadata" className="max-h-60 max-w-[min(360px,70vw)] rounded-lg" src={`/api/files/${f.id}`} aria-label={f.name} /> : <>
+          <a href={`/api/files/${f.id}?download=1`} data-testid={`attachment-file-${f.id}`} className="flex min-w-0 items-center gap-3 transition-colors hover:text-primary">
             <span className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary"><FileText className="size-4" /></span>
             <span className="min-w-0">
               <span className="block max-w-[220px] truncate text-sm font-medium">{f.name}</span>
@@ -32,6 +51,9 @@ function Attachments({ files }: { files: FileMeta[] }) {
             </span>
             <Download className="size-4 text-muted-foreground" />
           </a>
+          </>}
+          {fileAction(f)}
+          </div>
         ),
       )}
       <Dialog open={!!preview} onOpenChange={(o) => !o && setPreview(null)}>
@@ -60,11 +82,31 @@ interface Props {
 function MessageItemBase({ message: m, grouped = false, inThread = false, highlight = false }: Props) {
   const { me, users, handles, openPanel } = useWorkspace();
   const { react, pin, edit, remove } = useMessageActions();
+  const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(m.text);
   const author = users[m.user_id];
   const mine = m.user_id === me.user_id;
   const mentionsMe = m.mentions.includes(me.user_id);
+
+  const saveMessage = async (kind: "saved" | "task") => {
+    try {
+      await apiPost<SavedItemOut>("/saved", { kind, message_id: m.id, title: m.text.slice(0, 160) });
+      await qc.invalidateQueries({ queryKey: ["saved"] });
+      toast.success(kind === "task" ? "Tarefa criada" : "Mensagem salva");
+    } catch {
+      toast.error("Não foi possível salvar a mensagem");
+    }
+  };
+  const createTicket = async () => {
+    try {
+      const ticket = await apiPost<TicketOut>(`/tickets/from-message?message_id=${encodeURIComponent(m.id)}`);
+      toast.success(`Chamado #${ticket.number} criado`);
+      await qc.invalidateQueries({ queryKey: ["tickets"] });
+    } catch {
+      toast.error("Não foi possível abrir o chamado");
+    }
+  };
 
   const toggle = (emoji: string) => react.mutate({ id: m.id, emoji });
   const saveEdit = () => {
@@ -223,6 +265,16 @@ function MessageItemBase({ message: m, grouped = false, inThread = false, highli
               <MoreHorizontal className="size-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem onClick={() => void saveMessage("saved")} data-testid={`save-message-btn-${m.id}`}>
+                <Bookmark className="size-4" /> Salvar mensagem
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => void saveMessage("task")} data-testid={`create-task-btn-${m.id}`}>
+                <ListTodo className="size-4" /> Transformar em tarefa
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => void createTicket()} data-testid={`ticket-from-message-btn-${m.id}`}>
+                <LifeBuoy className="size-4" /> Abrir chamado
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => pin.mutate(m.id)} data-testid={`pin-message-btn-${m.id}`}>
                 <Pin className="size-4" /> {m.pinned ? "Desafixar" : "Fixar no canal"}
               </DropdownMenuItem>

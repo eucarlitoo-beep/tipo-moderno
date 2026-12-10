@@ -8,6 +8,58 @@ Priority = Literal["baixa", "media", "alta", "urgente"]
 Status = Literal["aberto", "em_atendimento", "resolvido"]
 
 
+class SavedItemCreate(BaseModel):
+    kind: Literal["saved", "task"] = "saved"
+    message_id: Optional[str] = None
+    file_id: Optional[str] = None
+    title: str = Field(default="", max_length=160)
+    note: str = Field(default="", max_length=1000)
+    due_at: Optional[str] = None
+
+
+class SavedItemUpdate(BaseModel):
+    kind: Optional[Literal["saved", "task"]] = None
+    title: Optional[str] = Field(default=None, max_length=160)
+    note: Optional[str] = Field(default=None, max_length=1000)
+    due_at: Optional[str] = None
+    completed: Optional[bool] = None
+
+
+class SavedItemOut(BaseModel):
+    id: str
+    user_id: str
+    kind: Literal["saved", "task"]
+    message_id: Optional[str] = None
+    source_message_id: Optional[str] = None
+    file_id: Optional[str] = None
+    channel_id: Optional[str] = None
+    title: str = ""
+    note: str = ""
+    due_at: Optional[str] = None
+    completed: bool = False
+    created_at: str
+    updated_at: str
+
+
+class ActivityOut(BaseModel):
+    id: str
+    user_id: str
+    kind: Literal["mention", "dm", "reply", "ticket", "reminder", "github"]
+    title: str
+    body: str = ""
+    actor_id: str = ""
+    channel_id: Optional[str] = None
+    message_id: Optional[str] = None
+    ticket_id: Optional[str] = None
+    read: bool = False
+    created_at: str
+
+
+class NotificationPreferenceIn(BaseModel):
+    channel_id: str
+    mode: Literal["all", "mentions", "muted"] = "all"
+
+
 # ---------------- tickets ----------------
 class TicketCategory(BaseModel):
     id: str
@@ -48,6 +100,7 @@ class TicketOut(BaseModel):
     created_at: str
     updated_at: str
     resolved_at: Optional[str] = None
+    source_message_id: Optional[str] = None
 
 
 class PeriodPoint(BaseModel):
