@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { EmojiPicker } from "./EmojiPicker";
 
 export function SettingsDialog({ open, onOpenChange, me }: { open: boolean; onOpenChange: (open: boolean) => void; me: UserOut }) {
   const qc = useQueryClient();
@@ -55,6 +56,7 @@ export function SettingsDialog({ open, onOpenChange, me }: { open: boolean; onOp
           <div className="space-y-2">
             <Label htmlFor="name-emoji">Emoji ao lado do nome</Label>
             <div className="flex gap-2">
+              <EmojiPicker onPick={setNameEmoji} testid="profile-name-emoji-picker" trigger={<Button type="button" variant="outline" aria-label="Escolher emoji para o nome" title="Escolher emoji"><span className="text-lg">{nameEmoji.trim() || "😀"}</span><span className="hidden sm:inline">Escolher</span></Button>} />
               <Input id="name-emoji" value={nameEmoji} maxLength={8} onChange={(event) => setNameEmoji(event.target.value)} placeholder="✨" className="w-24 text-center text-lg" data-testid="profile-name-emoji-input" />
               <div className="flex min-w-0 flex-1 items-center rounded-xl border border-border bg-muted/40 px-3 text-sm" data-testid="profile-name-preview">
                 {nameEmoji.trim() && <span className="mr-2">{nameEmoji.trim()}</span>}{me.name}
