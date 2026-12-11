@@ -55,6 +55,26 @@ function UserMenu({ onStatus, compact }: { onStatus: () => void; compact?: boole
   );
 }
 
+function SignOutButton({ compact = false }: { compact?: boolean }) {
+  const { signOut } = useClerk();
+  return (
+    <button
+      type="button"
+      onClick={() => void signOut({ redirectUrl: "/" })}
+      aria-label="Sair da conta"
+      title="Sair"
+      data-testid="sidebar-sign-out-btn"
+      className={cn(
+        "flex items-center justify-center gap-2 rounded-lg text-sm font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive",
+        compact ? "flex-col gap-1 px-2 py-1.5 text-[10px]" : "w-full px-3 py-2",
+      )}
+    >
+      <LogOut className="size-4" />
+      <span>Sair</span>
+    </button>
+  );
+}
+
 /** Narrow icon rail (desktop). */
 export function Rail({ onStatus }: { onStatus: () => void }) {
   const { me, activeChannelId, chatChannelId, goToChannel, openSearch, channels } = useWorkspace();
@@ -88,6 +108,7 @@ export function Rail({ onStatus }: { onStatus: () => void }) {
       <div className="mt-auto flex flex-col items-center gap-3">
         <ThemeToggle />
         <UserMenu onStatus={onStatus} compact />
+        <SignOutButton compact />
       </div>
     </nav>
   );
@@ -235,8 +256,9 @@ export function Sidebar({ onCreateChannel, onNewDM, onStatus, onNavigate }: { on
         </AnimatePresence>
       </div>
 
-      <div className="border-t border-sidebar-border p-2 md:hidden">
+      <div className="space-y-1 border-t border-sidebar-border p-2 md:hidden">
         <UserMenu onStatus={onStatus} />
+        <SignOutButton />
       </div>
     </aside>
   );
