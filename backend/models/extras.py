@@ -2,7 +2,7 @@
 
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import AnyHttpUrl, BaseModel, Field, model_validator
 
 Priority = Literal["baixa", "media", "alta", "urgente"]
 Status = Literal["aberto", "em_atendimento", "resolvido"]
@@ -58,6 +58,20 @@ class ActivityOut(BaseModel):
 class NotificationPreferenceIn(BaseModel):
     channel_id: str
     mode: Literal["all", "mentions", "muted"] = "all"
+
+
+class PushSubscriptionIn(BaseModel):
+    endpoint: AnyHttpUrl
+    expirationTime: Optional[int] = None
+    keys: dict[str, str]
+
+    @model_validator(mode="after")
+    def validate_subscription(self):
+        if self.endpoint.scheme != "https":
+            raise ValueError("O endpoint de push precisa usar HTTPS")
+        if not self.keys.get("p256dh") or not self.keys.get("auth"):
+            raise ValueError("Chaves de push inválidas")
+        return self
 
 
 # ---------------- tickets ----------------

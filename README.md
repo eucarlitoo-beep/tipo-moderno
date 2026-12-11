@@ -34,6 +34,7 @@ Copie `backend/.env.example` para `backend/.env` e substitua pelos valores reais
 - ADMIN_USER_IDS: IDs de usuário do Clerk separados por vírgula com papel de administrador do workspace.
 - REDIS_URL: opcional; habilita fan-out WebSocket entre workers, estado de chamadas e limite de requisições compartilhado. Sem Redis, execute um worker.
 - TURN_URLS, TURN_USERNAME e TURN_CREDENTIAL: opcionais; dados do serviço TURN para chamadas em redes restritivas.
+- VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY_PATH e VAPID_SUBJECT: chaves e contato para Web Push. Gere o par com `python -m pip install pywebpush` e `vapid --gen --applicationServerKey`; configure a chave privada fora do Git e a chave pública no servidor.
 - GITHUB_WEBHOOK_SECRET e GITHUB_WEBHOOK_CHANNEL: webhook opcional do GitHub para avisar sobre PRs.
 - GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI, GOOGLE_TOKEN_ENCRYPTION_KEY e FRONTEND_URL: OAuth opcional para Drive e Agenda.
 
@@ -83,12 +84,12 @@ O workflow em `.github/workflows/ci.yml` executa testes unitários de permissõe
 - Envio da imagem do versículo ao canal, anexos e comentários em chamados e notificações do navegador.
 - Administração para gerenciar papéis, suspender/restaurar membros com trilha de auditoria, canvas por canal e paginação de mensagens e threads.
 - Tickets WebSocket de uso único e curta duração, com TURN configurável para chamadas.
+- Push notifications criptografadas para atividades enquanto o usuário estiver offline, mediante consentimento e configuração de chaves VAPID.
 
 ## Próximas melhorias
 
 - Ampliar os testes de integração com banco isolado e os fluxos E2E além da tela pública.
-- Configurar TURN no ambiente de produção e adicionar notificações offline via push service.
-- Configurar Redis em produção para habilitar fan-out WebSocket e limite compartilhado entre workers; sem Redis, mantenha uma única instância/worker.
+- Configurar TURN, Redis e VAPID no ambiente de produção para ativar chamadas resilientes, fan-out compartilhado e push offline; sem Redis, mantenha uma única instância/worker.
 - Rotacionar credenciais da conta de teste que aparecem no histórico público do Git.
 
 ## Segurança operacional

@@ -54,6 +54,7 @@ INDEXES: dict[str, list[IndexModel]] = {
         IndexModel([("user_id", ASCENDING), ("read", ASCENDING), ("created_at", DESCENDING)], name="activity_user_read_created"),
     ],
     "notification_preferences": [IndexModel([("user_id", ASCENDING), ("channel_id", ASCENDING)], name="notification_user_channel", unique=True)],
+    "push_subscriptions": [IndexModel([("user_id", ASCENDING), ("endpoint", ASCENDING)], name="push_user_endpoint", unique=True)],
     "tickets": [
         IndexModel([("requester_id", ASCENDING), ("created_at", DESCENDING)], name="ticket_requester_created"),
         IndexModel([("assignee_id", ASCENDING), ("created_at", DESCENDING)], name="ticket_assignee_created"),

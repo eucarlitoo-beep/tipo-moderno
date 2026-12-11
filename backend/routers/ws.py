@@ -1,4 +1,4 @@
-"""WebSocket endpoint: /api/ws?token=<clerk session jwt>. Presence + typing + server-pushed chat events."""
+"""WebSocket endpoint authenticated with short-lived, one-use tickets."""
 
 import json
 import logging

@@ -1,22 +1,32 @@
 """Saved messages, personal tasks, activity feed, and per-channel notification controls."""
 
 import uuid
+import json
+import logging
+import os
 from datetime import datetime, timezone
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from starlette.concurrency import run_in_threadpool
 
 from lib.auth import current_user
 from lib.db import db
 from lib.permissions import is_admin
 from lib.realtime import hub
-from models.extras import ActivityOut, NotificationPreferenceIn, SavedItemCreate, SavedItemOut, SavedItemUpdate
+from models.extras import ActivityOut, NotificationPreferenceIn, PushSubscriptionIn, SavedItemCreate, SavedItemOut, SavedItemUpdate
 
 router = APIRouter(tags=["productivity"])
+logger = logging.getLogger(__name__)
 
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def push_enabled() -> bool:
+    key_path = os.getenv("VAPID_PRIVATE_KEY_PATH", "").strip()
+    return bool(os.getenv("VAPID_PUBLIC_KEY", "").strip() and key_path and os.path.isfile(key_path))
 
 
 async def _accessible_message(message_id: str, user_id: str) -> tuple[dict, dict]:
@@ -38,7 +48,74 @@ async def create_activity(user_id: str, kind: str, title: str, body: str = "", *
     }
     await db.activity.insert_one(dict(item))
     await hub.send({"type": "activity.new", "activity": ActivityOut(**item).model_dump()}, [user_id])
+    await _send_push(user_id, item)
     return item
+
+
+def _push_one(subscription: dict, payload: dict) -> int | None:
+    from pywebpush import WebPushException, webpush
+
+    try:
+        webpush(
+            subscription_info=subscription,
+            data=json.dumps(payload, ensure_ascii=False),
+            vapid_private_key=os.environ["VAPID_PRIVATE_KEY_PATH"],
+            vapid_claims={"sub": os.getenv("VAPID_SUBJECT", "mailto:admin@example.com")},
+            ttl=86400,
+            timeout=10,
+        )
+        return None
+    except WebPushException as exc:
+        response = getattr(exc, "response", None)
+        return getattr(response, "status_code", None)
+
+
+async def _send_push(user_id: str, item: dict) -> None:
+    if not push_enabled():
+        return
+    subscriptions = await db.push_subscriptions.find({"user_id": user_id}, {"_id": 0}).to_list(100)
+    payload = {
+        "title": item["title"],
+        "body": item.get("body", "")[:240],
+        "url": f"/app/{item['channel_id']}" if item.get("channel_id") else ("/app/tickets" if item.get("ticket_id") else "/app/activity"),
+        "tag": item["id"],
+    }
+    for saved in subscriptions:
+        subscription = saved.get("subscription", {})
+        try:
+            status = await run_in_threadpool(_push_one, subscription, payload)
+            if status in {404, 410}:
+                await db.push_subscriptions.delete_one({"user_id": user_id, "endpoint": saved["endpoint"]})
+        except Exception:
+            logger.exception("Falha ao enviar notificação push para um dispositivo")
+
+
+@router.get("/notifications/push/config")
+async def get_push_config(me: dict = Depends(current_user)):
+    public_key = os.getenv("VAPID_PUBLIC_KEY", "").strip()
+    return {"enabled": push_enabled(), "public_key": public_key if push_enabled() else ""}
+
+
+@router.post("/notifications/push/subscribe")
+async def subscribe_push(body: PushSubscriptionIn, me: dict = Depends(current_user)):
+    if not push_enabled():
+        raise HTTPException(status_code=503, detail="Notificações push ainda não foram configuradas no servidor")
+    endpoint = str(body.endpoint)
+    subscription = body.model_dump(mode="json")
+    # A browser endpoint belongs to one signed-in account at a time on shared devices.
+    await db.push_subscriptions.delete_many({"endpoint": endpoint, "user_id": {"$ne": me["user_id"]}})
+    await db.push_subscriptions.update_one(
+        {"user_id": me["user_id"], "endpoint": endpoint},
+        {"$set": {"subscription": subscription, "updated_at": now_iso()}},
+        upsert=True,
+    )
+    return {"ok": True}
+
+
+@router.post("/notifications/push/unsubscribe")
+async def unsubscribe_push(body: PushSubscriptionIn, me: dict = Depends(current_user)):
+    await db.push_subscriptions.delete_one({"user_id": me["user_id"], "endpoint": str(body.endpoint)})
+    return {"ok": True}
 
 
 async def notify_message_recipients(channel: dict, message: dict) -> None:

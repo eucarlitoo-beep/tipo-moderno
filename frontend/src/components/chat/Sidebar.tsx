@@ -2,13 +2,15 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useClerk } from "@clerk/react";
 import { AnimatePresence, motion } from "motion/react";
-import { AtSign, Bookmark, ChevronDown, FileText, Hash, Home, LifeBuoy, Link2, ListTodo, Lock, LogOut, MessagesSquare, Newspaper, Plus, Search, Settings2, Shield, Smile, Sparkles } from "lucide-react";
+import { AtSign, Bell, BellOff, Bookmark, ChevronDown, FileText, Hash, Home, LifeBuoy, Link2, ListTodo, Lock, LogOut, MessagesSquare, Newspaper, Plus, Search, Settings2, Shield, Smile, Sparkles } from "lucide-react";
 import { useTheme } from "next-themes";
+import { toast } from "sonner";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { LogoMark } from "@/components/brand/Brand";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useRealtime } from "@/lib/realtime";
 import { apiGet } from "@/lib/api";
+import { disablePushNotifications, enablePushNotifications, getPushSubscription } from "@/lib/push";
 import { applyTypeface, getTypeface } from "@/lib/typography";
 import type { ActivityOut, ChannelOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -19,12 +21,18 @@ import { useWorkspace } from "./hooks";
 function UserMenu({ onStatus, compact }: { onStatus: () => void; compact?: boolean }) {
   const { me } = useWorkspace();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const pushSupported = "serviceWorker" in navigator && "PushManager" in window;
   const { signOut } = useClerk();
   const { resolvedTheme, setTheme } = useTheme();
-  const requestBrowserNotifications = async () => {
-    if (!("Notification" in window)) return;
-    const permission = await Notification.requestPermission();
-    if (permission === "granted") new Notification("Notificações ativadas", { body: "Você receberá alertas de atividade do Nexus." });
+  useEffect(() => { if (pushSupported) void getPushSubscription().then((subscription) => setPushEnabled(!!subscription)).catch(() => setPushEnabled(false)); }, [pushSupported]);
+  const togglePush = async () => {
+    try {
+      if (pushEnabled) { await disablePushNotifications(); setPushEnabled(false); }
+      else { await enablePushNotifications(); setPushEnabled(true); }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível atualizar as notificações push.");
+    }
   };
   useEffect(() => applyTypeface(getTypeface(me.user_id)), [me.user_id]);
   return (
@@ -50,7 +58,7 @@ function UserMenu({ onStatus, compact }: { onStatus: () => void; compact?: boole
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onStatus} data-testid="set-status-btn"><Smile className="size-4" /> Definir status</DropdownMenuItem>
         <DropdownMenuItem onClick={() => setSettingsOpen(true)} data-testid="profile-settings-btn"><Settings2 className="size-4" /> Personalizar perfil</DropdownMenuItem>
-        {"Notification" in window && Notification.permission === "default" && <DropdownMenuItem onClick={() => void requestBrowserNotifications()} data-testid="enable-browser-notifications-btn"><AtSign className="size-4" /> Ativar notificações</DropdownMenuItem>}
+        {pushSupported && <DropdownMenuItem onClick={() => void togglePush()} data-testid="toggle-push-notifications-btn">{pushEnabled ? <><BellOff className="size-4" /> Desativar push</> : <><Bell className="size-4" /> Ativar push em segundo plano</>}</DropdownMenuItem>}
         <DropdownMenuItem onClick={() => setTheme(resolvedTheme === "light" ? "dark" : "light")} data-testid="menu-theme-toggle"><Sparkles className="size-4" /> Tema {resolvedTheme === "light" ? "escuro" : "claro"}</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onClick={() => signOut({ redirectUrl: "/" })} data-testid="sign-out-btn"><LogOut className="size-4" /> Sair</DropdownMenuItem>
