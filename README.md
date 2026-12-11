@@ -32,10 +32,12 @@ Copie `backend/.env.example` para `backend/.env` e substitua pelos valores reais
 - GIPHY_API_KEY: chave opcional para busca de GIFs.
 - APP_TZ: fuso horário padrão, opcional.
 - ADMIN_USER_IDS: IDs de usuário do Clerk separados por vírgula com papel de administrador do workspace.
+- GITHUB_WEBHOOK_SECRET e GITHUB_WEBHOOK_CHANNEL: webhook opcional do GitHub para avisar sobre PRs.
+- GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI, GOOGLE_TOKEN_ENCRYPTION_KEY e FRONTEND_URL: OAuth opcional para Drive e Agenda.
 
 `CORS_ORIGINS` deve conter apenas as origens reais do frontend, separadas por vírgula (por exemplo, `http://localhost:3000,https://app.exemplo.com`). Em produção (`pk_live_`), essa variável é obrigatória; o backend rejeita origens curinga. Tokens de sessão são verificados contra o emissor derivado da Publishable Key do Clerk e, quando contêm `azp`, contra essa lista de origens. Configure `CLERK_JWT_ISSUER` somente se precisar sobrescrever o emissor.
 
-Defina o seu ID Clerk em `ADMIN_USER_IDS` no `backend/.env` e também nas variáveis do ambiente de produção. Sem configuração, ninguém recebe privilégios administrativos (fail-closed). O ID é exibido no Clerk Dashboard em Users; ele não é o e-mail. Administradores podem criar canais, fixar mensagens, gerenciar chamados/categorias, ver estatísticas e chamados de todos e acessar canais privados e DMs. Usuários comuns podem colaborar, mas só veem conversas privadas das quais participam e chamados que abriram.
+Defina o seu ID Clerk em `ADMIN_USER_IDS` no `backend/.env` e também nas variáveis do ambiente de produção. Sem configuração, ninguém recebe privilégios administrativos (fail-closed). O ID é exibido no Clerk Dashboard em Users; ele não é o e-mail. Administradores podem criar canais, fixar mensagens, gerenciar chamados/categorias, ver estatísticas e chamados de todos e acessar canais privados e DMs. Usuários comuns podem colaborar, mas só veem conversas privadas das quais participam e chamados que abriram ou foram atribuídos.
 
 ## Executar em desenvolvimento
 
@@ -69,16 +71,24 @@ No backend, a partir da pasta backend:
 
 O workflow em `.github/workflows/ci.yml` executa testes unitários de permissões, autenticação e validação de uploads, além de typecheck, lint e build do frontend. A instalação do frontend usa `yarn.lock` com `--frozen-lockfile` para manter as versões reproduzíveis. Ainda faltam testes de endpoints com banco isolado e specs E2E.
 
-## Pendências de produto registradas
+## Recursos implementados
+
+- Itens salvos e tarefas com prazo, conclusão e lembrete persistente de vencimento.
+- Atividade, notificações por canal, chamados gerados por mensagem/reação e integração com GitHub.
+- Integração opcional com Google Drive e Agenda.
+- Chamadas de áudio/vídeo, emoji no nome e tipografia por usuário.
+
+## Próximas melhorias
 
 - Traduzir as telas de login e cadastro do Clerk para português.
 - Adicionar leitura em voz alta às notícias.
 - Permitir salvar notícias para ler depois.
 - Enviar imagens de versículos diretamente para um canal.
-- Itens salvos e tarefas com prazo e lembretes.
-- Comentários, anexos, histórico e notificações nos chamados.
+- Anexos nos chamados e notificações do navegador.
 - Tela administrativa com gestão auditável de usuários e papéis.
 - Canvas compartilhado por canal.
+- Paginação do histórico de mensagens; paginação de threads ainda pode ser adicionada.
+- Testes de integração para rotas e testes E2E dos fluxos principais.
 
 ## Segurança operacional
 

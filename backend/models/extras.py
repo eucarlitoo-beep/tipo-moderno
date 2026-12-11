@@ -86,6 +86,19 @@ class TicketUpdate(BaseModel):
     assignee_id: Optional[str] = None
 
 
+class TicketCommentCreate(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class TicketEventOut(BaseModel):
+    id: str
+    ticket_id: str
+    actor_id: str
+    kind: Literal["created", "comment", "status", "assignment", "priority"]
+    text: str = ""
+    created_at: str
+
+
 class TicketOut(BaseModel):
     id: str
     number: int

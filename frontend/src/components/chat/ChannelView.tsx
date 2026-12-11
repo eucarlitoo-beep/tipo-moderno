@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "motion/react";
 import { Bell, Hash, Lock, Pin, Search, Sparkles, Users, Menu, Pencil, Phone, Video } from "lucide-react";
@@ -73,6 +73,29 @@ export function ChannelView({ channel, highlightId, onOpenNav }: { channel: Chan
     onError: (error) => toast.error(errorMessage(error, "Não foi possível salvar a preferência")),
   });
   const { data: messages = [], isLoading, isError } = useMessages(channel.id);
+  const [hasOlder, setHasOlder] = useState(true);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  useEffect(() => setHasOlder(true), [channel.id]);
+  const loadOlder = useCallback(async () => {
+    const oldest = messages[0]?.created_at;
+    if (!oldest || loadingOlder || !hasOlder) return false;
+    setLoadingOlder(true);
+    try {
+      const oldestId = messages[0]?.id;
+      const older = await apiGet<typeof messages>(`/channels/${channel.id}/messages?before=${encodeURIComponent(oldest)}&before_id=${encodeURIComponent(oldestId ?? "")}&limit=50`);
+      if (older.length < 50) setHasOlder(false);
+      qc.setQueryData<typeof messages>(["messages", channel.id], (current = []) => {
+        const byId = new Map([...older, ...current].map((message) => [message.id, message]));
+        return [...byId.values()].sort((a, b) => a.created_at.localeCompare(b.created_at));
+      });
+      return older.length > 0;
+    } catch (error) {
+      toast.error(errorMessage(error, "Não foi possível carregar mensagens anteriores"));
+      return false;
+    } finally {
+      setLoadingOlder(false);
+    }
+  }, [channel.id, hasOlder, loadingOlder, messages, qc]);
   useEffect(() => {
     const accept = (event: Event) => {
       const detail = (event as CustomEvent<{ channelId: string; video: boolean }>).detail;
@@ -192,7 +215,7 @@ export function ChannelView({ channel, highlightId, onOpenNav }: { channel: Chan
           ))}
         </div>
       ) : (
-        <MessageList messages={messages} channelId={channel.id} highlightId={highlightId} header={intro} />
+        <MessageList messages={messages} channelId={channel.id} highlightId={highlightId} header={intro} onLoadOlder={loadOlder} hasOlder={hasOlder} loadingOlder={loadingOlder} />
       )}
 
       <TypingLine channelId={channel.id} />

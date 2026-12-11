@@ -213,6 +213,15 @@ export interface TicketOut {
   source_message_id?: string | null;
 }
 
+export interface TicketEventOut {
+  id: string;
+  ticket_id: string;
+  actor_id: string;
+  kind: "created" | "comment" | "status" | "assignment" | "priority";
+  text: string;
+  created_at: string;
+}
+
 export interface PeriodPoint {
   date: string;
   abertos: number;

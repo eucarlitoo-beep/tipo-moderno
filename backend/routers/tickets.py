@@ -14,7 +14,7 @@ from lib.dates import today_iso
 from lib.db import db
 from lib.permissions import configured_admin_ids, is_admin, require_admin
 from models.extras import (
-    CountItem, PeriodPoint, TicketCategory, TicketCategoryCreate, TicketCreate, TicketOut,
+    CountItem, PeriodPoint, TicketCategory, TicketCategoryCreate, TicketCommentCreate, TicketCreate, TicketEventOut, TicketOut,
     TicketStats, TicketUpdate,
 )
 
@@ -35,6 +35,20 @@ DEFAULT_CATEGORIES = [
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+async def _ticket_event(ticket_id: str, actor_id: str, kind: str, text: str = "") -> dict:
+    event = {"id": str(uuid.uuid4()), "ticket_id": ticket_id, "actor_id": actor_id,
+             "kind": kind, "text": text[:4000], "created_at": now_iso()}
+    await db.ticket_events.insert_one(dict(event))
+    return event
+
+
+async def _accessible_ticket(ticket_id: str, user_id: str) -> dict:
+    ticket = await db.tickets.find_one({"id": ticket_id}, {"_id": 0})
+    if not ticket or (not is_admin(user_id) and user_id not in {ticket.get("requester_id"), ticket.get("assignee_id")}):
+        raise HTTPException(status_code=404, detail="Chamado não encontrado")
+    return ticket
 
 
 def _zone(tz: Optional[str]) -> ZoneInfo:
@@ -87,7 +101,11 @@ async def list_tickets(
         rx = {"$regex": re.escape(q.strip()), "$options": "i"}
         filt["$or"] = [{"title": rx}, {"description": rx}, {"location": rx}]
     if not is_admin(_me["user_id"]):
-        filt["requester_id"] = _me["user_id"]
+        owner_filter = {"$or": [{"requester_id": _me["user_id"]}, {"assignee_id": _me["user_id"]}]}
+        if "$or" in filt:
+            filt["$and"] = [owner_filter, {"$or": filt.pop("$or")}]
+        else:
+            filt.update(owner_filter)
     docs = await db.tickets.find(filt, {"_id": 0}).sort("created_at", -1).to_list(500)
     return [TicketOut(**d) for d in docs]
 
@@ -108,6 +126,7 @@ async def create_ticket(body: TicketCreate, me: dict = Depends(current_user)):
         "created_at": ts, "updated_at": ts, "resolved_at": None,
     }
     await db.tickets.insert_one(dict(doc))
+    await _ticket_event(doc["id"], me["user_id"], "created", "Chamado aberto")
     from routers.productivity import create_activity
     for admin_id in configured_admin_ids() - {me["user_id"]}:
         await create_activity(admin_id, "ticket", f"Novo chamado #{doc['number']}", doc["title"],
@@ -142,11 +161,32 @@ async def create_ticket_from_message(message_id: str = Query(min_length=1), me: 
         "created_at": ts, "updated_at": ts, "resolved_at": None,
     }
     await db.tickets.insert_one(dict(doc))
+    await _ticket_event(doc["id"], me["user_id"], "created", "Chamado criado a partir de uma mensagem")
     from routers.productivity import create_activity
     for admin_id in configured_admin_ids() - {me["user_id"]}:
         await create_activity(admin_id, "ticket", f"Chamado #{doc['number']} criado pela conversa", title,
                               actor_id=me["user_id"], ticket_id=doc["id"], channel_id=channel["id"], message_id=message_id)
     return TicketOut(**doc)
+
+
+@router.get("/{ticket_id}/events", response_model=List[TicketEventOut])
+async def list_ticket_events(ticket_id: str, me: dict = Depends(current_user)):
+    await _accessible_ticket(ticket_id, me["user_id"])
+    docs = await db.ticket_events.find({"ticket_id": ticket_id}, {"_id": 0}).sort("created_at", 1).to_list(500)
+    return [TicketEventOut(**doc) for doc in docs]
+
+
+@router.post("/{ticket_id}/comments", response_model=TicketEventOut)
+async def comment_ticket(ticket_id: str, body: TicketCommentCreate, me: dict = Depends(current_user)):
+    ticket = await _accessible_ticket(ticket_id, me["user_id"])
+    event = await _ticket_event(ticket_id, me["user_id"], "comment", body.text.strip())
+    from routers.productivity import create_activity
+
+    recipients = {ticket["requester_id"], ticket.get("assignee_id")} - {None, me["user_id"]}
+    for recipient in recipients:
+        await create_activity(recipient, "ticket", f"Nova resposta no chamado #{ticket['number']}", body.text.strip()[:180],
+                              actor_id=me["user_id"], ticket_id=ticket_id, message_id=ticket.get("source_message_id"))
+    return TicketEventOut(**event)
 
 
 @router.patch("/{ticket_id}", response_model=TicketOut)
@@ -166,6 +206,9 @@ async def update_ticket(ticket_id: str, body: TicketUpdate, me: dict = Depends(c
     doc = await db.tickets.find_one_and_update(
         {"id": ticket_id}, {"$set": changes}, projection={"_id": 0}, return_document=ReturnDocument.AFTER,
     )
+    for key, kind in (("status", "status"), ("assignee_id", "assignment"), ("priority", "priority")):
+        if key in changes and changes.get(key) != ticket.get(key):
+            await _ticket_event(ticket_id, me["user_id"], kind, f"{key}: {ticket.get(key)} → {changes.get(key)}")
     if any(key in changes for key in ("status", "assignee_id")):
         from routers.productivity import create_activity
         recipients = {ticket["requester_id"]}

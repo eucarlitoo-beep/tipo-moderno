@@ -34,9 +34,10 @@ export function TypingLine({ channelId, parentId }: { channelId: string; parentI
   );
 }
 
-export function MessageList({ messages, channelId, highlightId, header }: { messages: MessageOut[]; channelId: string; highlightId?: string | null; header?: React.ReactNode }) {
+export function MessageList({ messages, channelId, highlightId, header, onLoadOlder, hasOlder = false, loadingOlder = false }: { messages: MessageOut[]; channelId: string; highlightId?: string | null; header?: React.ReactNode; onLoadOlder?: () => Promise<boolean>; hasOlder?: boolean; loadingOlder?: boolean }) {
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
+  const olderScrollHeight = useRef<number | null>(null);
   const [showJump, setShowJump] = useState(false);
   const { me } = useWorkspace();
   const lastId = messages[messages.length - 1]?.id;
@@ -48,6 +49,14 @@ export function MessageList({ messages, channelId, highlightId, header }: { mess
     if (el) el.scrollTop = el.scrollHeight;
     atBottom.current = true;
   }, [channelId]);
+
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && olderScrollHeight.current !== null) {
+      el.scrollTop += el.scrollHeight - olderScrollHeight.current;
+      olderScrollHeight.current = null;
+    }
+  }, [messages.length]);
 
   useEffect(() => {
     const el = scroller.current;
@@ -70,10 +79,17 @@ export function MessageList({ messages, channelId, highlightId, header }: { mess
           const el = e.currentTarget;
           atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
           if (atBottom.current) setShowJump(false);
+          if (el.scrollTop < 48 && hasOlder && !loadingOlder && !olderScrollHeight.current && onLoadOlder) {
+            olderScrollHeight.current = el.scrollHeight;
+            void onLoadOlder().then((loaded) => {
+              if (!loaded) olderScrollHeight.current = null;
+            });
+          }
         }}
         className="scroll-thin h-full overflow-y-auto px-2 pb-2"
         data-testid="message-list"
       >
+        {loadingOlder && <p className="sticky top-1 z-10 py-2 text-center text-xs text-muted-foreground" role="status">Carregando mensagens anteriores…</p>}
         {header}
         {messages.map((m, i) => {
           const prev = messages[i - 1];

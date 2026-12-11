@@ -20,7 +20,12 @@ from lib.db import client, ensure_indexes
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.index_task = asyncio.create_task(ensure_indexes())  # background: a big index build must not block boot
+    from lib.reminders import reminder_loop
+
+    app.state.reminder_task = asyncio.create_task(reminder_loop())
     yield
+    app.state.reminder_task.cancel()
+    await asyncio.gather(app.state.reminder_task, return_exceptions=True)
     client.close()
 
 

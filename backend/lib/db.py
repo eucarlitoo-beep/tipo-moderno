@@ -30,7 +30,7 @@ INDEXES: dict[str, list[IndexModel]] = {
     ],
     "messages": [
         IndexModel([("id", ASCENDING)], name="id", unique=True),
-        IndexModel([("channel_id", ASCENDING), ("parent_id", ASCENDING), ("created_at", DESCENDING)], name="channel_parent_created"),
+        IndexModel([("channel_id", ASCENDING), ("parent_id", ASCENDING), ("created_at", DESCENDING), ("id", DESCENDING)], name="channel_parent_created_id"),
         IndexModel([("parent_id", ASCENDING), ("created_at", ASCENDING)], name="parent_created"),
         IndexModel([("mentions", ASCENDING), ("created_at", DESCENDING)], name="mentions_created"),
     ],
@@ -44,12 +44,18 @@ INDEXES: dict[str, list[IndexModel]] = {
         IndexModel([("user_id", ASCENDING), ("kind", ASCENDING), ("completed", ASCENDING), ("updated_at", DESCENDING)], name="saved_user_kind_updated"),
         IndexModel([("user_id", ASCENDING), ("message_id", ASCENDING)], name="saved_user_message", unique=True, partialFilterExpression={"message_id": {"$type": "string"}}),
         IndexModel([("user_id", ASCENDING), ("file_id", ASCENDING)], name="saved_user_file", unique=True, partialFilterExpression={"file_id": {"$type": "string"}}),
+        IndexModel([("kind", ASCENDING), ("completed", ASCENDING), ("due_at", ASCENDING)], name="task_due_lookup"),
     ],
     "activity": [
         IndexModel([("id", ASCENDING)], name="id", unique=True),
         IndexModel([("user_id", ASCENDING), ("read", ASCENDING), ("created_at", DESCENDING)], name="activity_user_read_created"),
     ],
     "notification_preferences": [IndexModel([("user_id", ASCENDING), ("channel_id", ASCENDING)], name="notification_user_channel", unique=True)],
+    "tickets": [
+        IndexModel([("requester_id", ASCENDING), ("created_at", DESCENDING)], name="ticket_requester_created"),
+        IndexModel([("assignee_id", ASCENDING), ("created_at", DESCENDING)], name="ticket_assignee_created"),
+    ],
+    "ticket_events": [IndexModel([("ticket_id", ASCENDING), ("created_at", ASCENDING)], name="ticket_events_created")],
     "google_connections": [IndexModel([("user_id", ASCENDING)], name="google_user", unique=True)],
     "integration_oauth_states": [
         IndexModel([("state", ASCENDING)], name="oauth_state", unique=True),

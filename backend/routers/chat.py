@@ -221,10 +221,24 @@ async def open_dm(body: DMCreate, me: dict = Depends(current_user)):
 
 # ---------------------------------------------------------------- messages
 @router.get("/channels/{channel_id}/messages", response_model=List[MessageOut])
-async def list_messages(channel_id: str, me: dict = Depends(current_user)):
+async def list_messages(
+    channel_id: str,
+    before: Optional[str] = Query(None, max_length=40),
+    before_id: Optional[str] = Query(None, max_length=80),
+    limit: int = Query(50, ge=1, le=100),
+    me: dict = Depends(current_user),
+):
     await get_channel_for(channel_id, me["user_id"])
-    docs = await db.messages.find({"channel_id": channel_id, "parent_id": None}, {"_id": 0}) \
-        .sort("created_at", -1).to_list(300)
+    query: dict = {"channel_id": channel_id, "parent_id": None}
+    if before:
+        if before_id:
+            query["$or"] = [
+                {"created_at": {"$lt": before}},
+                {"created_at": before, "id": {"$lt": before_id}},
+            ]
+        else:
+            query["created_at"] = {"$lt": before}
+    docs = await db.messages.find(query, {"_id": 0}).sort([("created_at", -1), ("id", -1)]).to_list(limit)
     return [MessageOut(**d) for d in reversed(docs)]
 
 

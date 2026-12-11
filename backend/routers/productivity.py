@@ -128,9 +128,15 @@ async def save_item(body: SavedItemCreate, me: dict = Depends(current_user)):
 
     existing = await db.saved_items.find_one(query, {"_id": 0})
     if existing:
+        reminder_changed = body.due_at != existing.get("due_at") or body.kind != existing.get("kind")
         existing.update({"kind": body.kind, "title": body.title.strip() or existing.get("title") or default_title,
                          "note": body.note, "due_at": body.due_at, "updated_at": now_iso()})
-        await db.saved_items.update_one({"id": existing["id"]}, {"$set": existing})
+        update = {"$set": existing}
+        if reminder_changed:
+            existing.pop("reminder_sent_at", None)
+            update["$set"].pop("reminder_sent_at", None)
+            update["$unset"] = {"reminder_sent_at": ""}
+        await db.saved_items.update_one({"id": existing["id"]}, update)
         return SavedItemOut(**existing)
     doc = {
         "id": str(uuid.uuid4()), "user_id": user_id, "kind": body.kind,
@@ -149,13 +155,17 @@ async def update_saved_item(item_id: str, body: SavedItemUpdate, me: dict = Depe
     if not item:
         raise HTTPException(status_code=404, detail="Item não encontrado")
     changes = body.model_dump(exclude_unset=True)
+    reminder_changed = "due_at" in changes or "kind" in changes
     if changes.get("due_at") == "":
         changes["due_at"] = None
     if "completed" in changes:
         changes["completed_at"] = now_iso() if changes["completed"] else None
     changes["updated_at"] = now_iso()
     item.update(changes)
-    await db.saved_items.update_one({"id": item_id, "user_id": me["user_id"]}, {"$set": changes})
+    update = {"$set": changes}
+    if reminder_changed:
+        update["$unset"] = {"reminder_sent_at": ""}
+    await db.saved_items.update_one({"id": item_id, "user_id": me["user_id"]}, update)
     return SavedItemOut(**item)
 
 

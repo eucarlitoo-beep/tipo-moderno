@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "motion/react";
 import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { BarChart3, CalendarRange, CheckCircle2, CircleDot, Clock3, LifeBuoy, ListChecks, MapPin, Plus, Search } from "lucide-react";
+import { BarChart3, CalendarRange, CheckCircle2, CircleDot, Clock3, LifeBuoy, ListChecks, MapPin, MessageSquare, Plus, Search, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { apiGet, apiPatch, apiPost, errorMessage } from "@/lib/api";
-import type { TicketCategory, TicketCreate, TicketOut, TicketPriority, TicketStats, TicketStatus, TicketUpdate } from "@/lib/types";
+import type { TicketCategory, TicketCreate, TicketEventOut, TicketOut, TicketPriority, TicketStats, TicketStatus, TicketUpdate } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { displayName, UserAvatar } from "@/components/chat/Avatar";
 import { useWorkspace } from "@/components/chat/hooks";
@@ -305,11 +305,20 @@ function NewTicketDialog({ open, onOpenChange, canManage }: { open: boolean; onO
 function TicketRow({ t, cats, canManage }: { t: TicketOut; cats: Record<string, TicketCategory>; canManage: boolean }) {
   const qc = useQueryClient();
   const { users } = useWorkspace();
+  const [expanded, setExpanded] = useState(false);
+  const [comment, setComment] = useState("");
+  const events = useQuery({ queryKey: ["ticket-events", t.id], queryFn: () => apiGet<TicketEventOut[]>(`/tickets/${t.id}/events`), enabled: expanded });
+  const sendComment = useMutation({
+    mutationFn: () => apiPost<TicketEventOut>(`/tickets/${t.id}/comments`, { text: comment.trim() }),
+    onSuccess: () => { setComment(""); qc.invalidateQueries({ queryKey: ["ticket-events", t.id] }); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
   const update = useMutation({
     mutationFn: (body: TicketUpdate) => apiPatch<TicketOut>(`/tickets/${t.id}`, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["tickets"] });
       qc.invalidateQueries({ queryKey: ["ticket-stats"] });
+      qc.invalidateQueries({ queryKey: ["ticket-events", t.id] });
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
@@ -345,6 +354,23 @@ function TicketRow({ t, cats, canManage }: { t: TicketOut; cats: Record<string, 
               {(Object.keys(STATUS) as TicketStatus[]).map((s) => <SelectItem key={s} value={s} data-testid={`ticket-status-option-${s}`}>{STATUS[s].label}</SelectItem>)}
             </SelectContent>
           </Select>
+        </div>}
+      </div>
+      <div className="mt-3 border-t border-border/70 pt-2">
+        <button type="button" onClick={() => setExpanded((value) => !value)} className="flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground" aria-expanded={expanded}>
+          <MessageSquare className="size-3.5" /> Conversa e histórico
+        </button>
+        {expanded && <div className="mt-3 space-y-3">
+          {events.isPending ? <p className="text-xs text-muted-foreground">Carregando histórico…</p> : events.isError ? <p className="text-xs text-destructive">Não foi possível carregar o histórico.</p> : <ol className="max-h-48 space-y-2 overflow-auto">
+            {(events.data ?? []).map((event) => <li key={event.id} className="rounded-lg bg-muted/50 px-3 py-2 text-xs">
+              <span className="font-semibold">{users[event.actor_id] ? displayName(users[event.actor_id]) : "Usuário"}</span>
+              <span className="text-muted-foreground"> · {event.kind === "comment" ? event.text : event.text || event.kind} · {relTime(event.created_at)}</span>
+            </li>)}
+          </ol>}
+          <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (comment.trim()) sendComment.mutate(); }}>
+            <Textarea value={comment} onChange={(e) => setComment(e.target.value)} maxLength={4000} rows={2} placeholder="Escreva uma atualização…" aria-label="Comentário do chamado" />
+            <Button type="submit" size="icon" aria-label="Enviar comentário" disabled={!comment.trim() || sendComment.isPending}><Send className="size-4" /></Button>
+          </form>
         </div>}
       </div>
     </motion.li>
