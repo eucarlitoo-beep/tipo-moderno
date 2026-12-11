@@ -34,7 +34,7 @@ export function TypingLine({ channelId, parentId }: { channelId: string; parentI
   );
 }
 
-export function MessageList({ messages, channelId, highlightId, header, onLoadOlder, hasOlder = false, loadingOlder = false }: { messages: MessageOut[]; channelId: string; highlightId?: string | null; header?: React.ReactNode; onLoadOlder?: () => Promise<boolean>; hasOlder?: boolean; loadingOlder?: boolean }) {
+export function MessageList({ messages, channelId, highlightId, header, onLoadOlder, hasOlder = false, loadingOlder = false, emptyMessage }: { messages: MessageOut[]; channelId: string; highlightId?: string | null; header?: React.ReactNode; onLoadOlder?: () => Promise<boolean>; hasOlder?: boolean; loadingOlder?: boolean; emptyMessage?: string }) {
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const olderScrollHeight = useRef<number | null>(null);
@@ -91,6 +91,10 @@ export function MessageList({ messages, channelId, highlightId, header, onLoadOl
       >
         {loadingOlder && <p className="sticky top-1 z-10 py-2 text-center text-xs text-muted-foreground" role="status">Carregando mensagens anteriores…</p>}
         {header}
+        {!messages.length && emptyMessage && <div className="px-4 py-8 text-center" data-testid="message-filter-empty">
+          <p className="text-sm text-muted-foreground">{emptyMessage}</p>
+          {hasOlder && onLoadOlder && <button type="button" onClick={() => void onLoadOlder()} disabled={loadingOlder} className="mt-3 text-xs font-semibold text-primary hover:underline disabled:opacity-50">{loadingOlder ? "Carregando…" : "Carregar mensagens anteriores"}</button>}
+        </div>}
         {messages.map((m, i) => {
           const prev = messages[i - 1];
           const newDay = !prev || dayLabel(prev.created_at) !== dayLabel(m.created_at);

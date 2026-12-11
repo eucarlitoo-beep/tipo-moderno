@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "motion/react";
 import { Bell, Hash, Lock, Pin, Search, Sparkles, Users, Menu, Pencil, Phone, Video } from "lucide-react";
@@ -13,6 +13,7 @@ import { UserAvatar } from "./Avatar";
 import { Composer } from "./Composer";
 import { CallDialog } from "./CallDialog";
 import { MessageList, TypingLine } from "./MessageList";
+import { WorkspaceSettingsMenu, type MessageFilter } from "./WorkspaceSettingsMenu";
 import { channelLabel, useMessages, useWorkspace } from "./hooks";
 
 function HeaderButton({ active, onClick, label, testid, children }: { active?: boolean; onClick: () => void; label: string; testid: string; children: React.ReactNode }) {
@@ -64,6 +65,7 @@ function TopicEditor({ channel }: { channel: ChannelOut }) {
 export function ChannelView({ channel, highlightId, onOpenNav }: { channel: ChannelOut; highlightId: string | null; onOpenNav: () => void }) {
   const { me, users, panel, openPanel, openSearch } = useWorkspace();
   const [callMode, setCallMode] = useState<"audio" | "video" | null>(null);
+  const [messageFilter, setMessageFilter] = useState<MessageFilter>("all");
   const qc = useQueryClient();
   const preferences = useQuery({ queryKey: ["notification-preferences"], queryFn: () => apiGet<NotificationPreferenceIn[]>("/notifications/preferences") });
   const currentPreference = preferences.data?.find((item) => item.channel_id === channel.id)?.mode ?? "all";
@@ -73,6 +75,14 @@ export function ChannelView({ channel, highlightId, onOpenNav }: { channel: Chan
     onError: (error) => toast.error(errorMessage(error, "Não foi possível salvar a preferência")),
   });
   const { data: messages = [], isLoading, isError } = useMessages(channel.id);
+  const filteredMessages = useMemo(() => messages.filter((message) => {
+    if (messageFilter === "mine") return message.user_id === me.user_id;
+    if (messageFilter === "files") return message.files.length > 0 || !!message.gif;
+    if (messageFilter === "pinned") return message.pinned;
+    if (messageFilter === "mentions") return message.mentions.includes(me.user_id);
+    if (messageFilter === "links") return /(?:https?:\/\/|www\.)/i.test(message.text);
+    return true;
+  }), [me.user_id, messageFilter, messages]);
   const [hasOlder, setHasOlder] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   useEffect(() => setHasOlder(true), [channel.id]);
@@ -197,6 +207,7 @@ export function ChannelView({ channel, highlightId, onOpenNav }: { channel: Chan
             <Sparkles className="size-4" />
             <span className="hidden text-xs font-semibold lg:inline">Nexus AI</span>
           </HeaderButton>
+          <WorkspaceSettingsMenu messageFilter={messageFilter} onMessageFilterChange={setMessageFilter} />
         </div>
       </header>
 
@@ -215,7 +226,7 @@ export function ChannelView({ channel, highlightId, onOpenNav }: { channel: Chan
           ))}
         </div>
       ) : (
-        <MessageList messages={messages} channelId={channel.id} highlightId={highlightId} header={intro} onLoadOlder={loadOlder} hasOlder={hasOlder} loadingOlder={loadingOlder} />
+        <MessageList messages={filteredMessages} channelId={channel.id} highlightId={highlightId} header={intro} onLoadOlder={loadOlder} hasOlder={hasOlder} loadingOlder={loadingOlder} emptyMessage={messages.length > 0 ? "Nenhuma mensagem corresponde a este filtro." : undefined} />
       )}
 
       <TypingLine channelId={channel.id} />

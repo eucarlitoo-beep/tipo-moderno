@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Menu } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { WorkspaceSettingsMenu } from "@/components/chat/WorkspaceSettingsMenu";
 
 /** Header + scroll area shared by the non-channel workspace views (Início, Notícias, Chamados). */
 export function ViewShell({
@@ -32,7 +33,7 @@ export function ViewShell({
         <Icon className="size-4 text-primary" />
         <h1 className="type-bar" data-testid={`${testid}-title`}>{title}</h1>
         {subtitle && <span className="hidden truncate text-xs text-muted-foreground sm:block">{subtitle}</span>}
-        <div className="ml-auto flex items-center gap-2">{actions}</div>
+        <div className="ml-auto flex items-center gap-2">{actions}<WorkspaceSettingsMenu /></div>
       </header>
       <div className={cn("scroll-thin min-h-0 flex-1 overflow-y-auto", className)}>{children}</div>
     </section>
