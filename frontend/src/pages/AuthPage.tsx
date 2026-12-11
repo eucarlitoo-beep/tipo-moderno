@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { SignIn, SignUp } from "@clerk/react";
 import { motion } from "motion/react";
 import { ArrowLeft, Hash, Sparkles, Zap } from "lucide-react";
-import { Logo, INTRO_VIDEO, CircuitLines } from "@/components/brand/Brand";
+import { Logo, CircuitLines } from "@/components/brand/Brand";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 const STREAM = [
@@ -16,7 +16,7 @@ export default function AuthPage({ mode }: { mode: "sign-in" | "sign-up" }) {
     <div className="grid min-h-dvh lg:grid-cols-[1.1fr_1fr]">
       {/* cinematic panel */}
       <aside className="relative hidden overflow-hidden bg-[#070B14] text-white lg:flex lg:flex-col lg:justify-between lg:p-12">
-        <video src={INTRO_VIDEO} autoPlay muted loop playsInline className="absolute inset-0 size-full object-cover opacity-70" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_70%_30%,#12304a_0%,#070B14_70%)]" />
         <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(7,11,20,0.55)_0%,rgba(7,11,20,0.9)_100%)]" />
         <CircuitLines className="text-[#00E5FF] opacity-40" />
         <div className="relative z-10">

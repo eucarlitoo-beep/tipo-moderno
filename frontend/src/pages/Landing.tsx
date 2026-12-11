@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { Show } from "@clerk/react";
 import { AnimatePresence, motion, useMotionValue, useSpring, useTransform } from "motion/react";
 import { ArrowRight, AtSign, Bot, ClipboardList, GraduationCap, Hash, Megaphone, MessageSquareText, Pin, Search, SmilePlus, Sparkles, Wrench, Zap } from "lucide-react";
-import { Logo, LogoMark, INTRO_VIDEO, CircuitLines } from "@/components/brand/Brand";
+import { Logo, LogoMark, CircuitLines } from "@/components/brand/Brand";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -20,11 +20,17 @@ function Intro({ onDone }: { onDone: () => void }) {
     onDone();
   };
   useEffect(() => {
-    const t = setTimeout(() => setReveal(true), 1200);
-    const max = setTimeout(finish, 9000); // never trap the visitor if the video stalls
+    const revealTimer = setTimeout(() => setReveal(true), 350);
+    const startedAt = performance.now();
+    const duration = 2600;
+    const progressTimer = setInterval(() => {
+      const next = Math.min((performance.now() - startedAt) / duration, 1);
+      setProgress(next);
+      if (next >= 1) finish();
+    }, 40);
     return () => {
-      clearTimeout(t);
-      clearTimeout(max);
+      clearTimeout(revealTimer);
+      clearInterval(progressTimer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -35,22 +41,14 @@ function Intro({ onDone }: { onDone: () => void }) {
       transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
       data-testid="intro-splash"
     >
-      <motion.video
-        src={INTRO_VIDEO}
-        autoPlay
-        muted
-        playsInline
-        onTimeUpdate={(e) => {
-          const v = e.currentTarget;
-          if (v.duration) setProgress(v.currentTime / v.duration);
-        }}
-        onEnded={finish}
-        className="absolute inset-0 size-full object-cover"
-        initial={{ scale: 1.15 }}
-        animate={{ scale: 1 }}
-        transition={{ duration: 8, ease: "easeOut" }}
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,#10243a_0%,#070B14_72%)]" />
+      <CircuitLines className="text-[#00E5FF]/45" />
+      <motion.div
+        className="pointer-events-none absolute size-[min(76vw,76vh)] rounded-full border border-[#00E5FF]/15 shadow-[0_0_90px_-35px_rgba(0,229,255,0.45)]"
+        animate={{ scale: [0.88, 1.04, 0.88], rotate: [0, 90, 180] }}
+        transition={{ duration: 9, repeat: Infinity, ease: "easeInOut" }}
       />
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_20%,rgba(7,11,20,0.85)_80%)]" />
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_10%,rgba(7,11,20,0.64)_78%)]" />
       <div className="animate-scan pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-transparent via-[#00E5FF]/10 to-transparent" />
       <AnimatePresence>
         {reveal && (
@@ -276,7 +274,7 @@ export default function Landing() {
         }}
         className="relative isolate min-h-dvh overflow-hidden bg-[#070B14] text-white"
       >
-        <video src={INTRO_VIDEO} autoPlay muted loop playsInline className="absolute inset-0 -z-20 size-full object-cover opacity-60" />
+        <div className="absolute inset-0 -z-20 bg-[radial-gradient(ellipse_at_70%_35%,#12304a_0%,#070B14_65%)]" />
         <div className="absolute inset-0 -z-10 bg-[linear-gradient(180deg,rgba(7,11,20,0.65)_0%,rgba(7,11,20,0.88)_100%)]" />
         <div className="absolute inset-0 -z-10 transition-[background] duration-300" style={{ background: `radial-gradient(500px circle at ${mouse.x}% ${mouse.y}%, rgba(0,229,255,0.14), transparent 60%)` }} />
         <CircuitLines className="-z-10 text-[#00E5FF] opacity-30" />

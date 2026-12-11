@@ -1,9 +1,6 @@
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 
-export const INTRO_VIDEO =
-  "https://customer-assets-7cd3h4nn.emergentagent.net/job_bb83583d-b1fe-4a0b-9f63-acd42bb9192a/artifacts/ba24de9008416a40_ffffg.mp4";
-
 /** Chip-shaped mark: a square core with pins, pulsing like the reference microchip. */
 export function LogoMark({ className, animated = true }: { className?: string; animated?: boolean }) {
   return (
