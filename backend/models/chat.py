@@ -21,6 +21,19 @@ class UserOut(BaseModel):
     online: bool = False
 
 
+class AdminUserOut(BaseModel):
+    user_id: str
+    name: str
+    handle: str
+    email: str = ""
+    is_admin: bool = False
+    disabled: bool = False
+
+
+class AdminUserAccessUpdate(BaseModel):
+    disabled: bool
+
+
 class SyncIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     email: str = ""
@@ -60,6 +73,10 @@ class ChannelCreate(BaseModel):
 
 class ChannelUpdate(BaseModel):
     topic: str = Field(default="", max_length=200)
+
+
+class CanvasUpdate(BaseModel):
+    content: str = Field(default="", max_length=50000)
 
 
 class DMCreate(BaseModel):
@@ -129,6 +146,7 @@ class ReactionIn(BaseModel):
 class ThreadOut(BaseModel):
     parent: MessageOut
     replies: List[MessageOut]
+    has_more: bool = False
 
 
 class SearchOut(BaseModel):

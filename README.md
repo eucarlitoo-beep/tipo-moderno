@@ -77,18 +77,18 @@ O workflow em `.github/workflows/ci.yml` executa testes unitários de permissõe
 - Atividade, notificações por canal, chamados gerados por mensagem/reação e integração com GitHub.
 - Integração opcional com Google Drive e Agenda.
 - Chamadas de áudio/vídeo, emoji no nome e tipografia por usuário.
+- Autenticação Clerk em português, leitura de notícias em voz alta e notícias salvas para depois.
+- Envio da imagem do versículo ao canal, anexos e comentários em chamados e notificações do navegador.
+- Administração para suspender/restaurar membros com trilha de auditoria, canvas por canal e paginação de mensagens e threads.
 
 ## Próximas melhorias
 
-- Traduzir as telas de login e cadastro do Clerk para português.
-- Adicionar leitura em voz alta às notícias.
-- Permitir salvar notícias para ler depois.
-- Enviar imagens de versículos diretamente para um canal.
-- Anexos nos chamados e notificações do navegador.
-- Tela administrativa com gestão auditável de usuários e papéis.
-- Canvas compartilhado por canal.
-- Paginação do histórico de mensagens; paginação de threads ainda pode ser adicionada.
+- Permitir promover/rebaixar administradores pela interface; por enquanto, o papel administrativo continua protegido por `ADMIN_USER_IDS`.
 - Testes de integração para rotas e testes E2E dos fluxos principais.
+- Adicionar serviço TURN para chamadas em redes restritivas e notificações offline via push service.
+- Substituir o hub WebSocket em memória por um mecanismo compartilhado para múltiplos workers.
+- Usar credencial curta de uso único na conexão WebSocket e aplicar limite de requisições compartilhado entre instâncias.
+- Rotacionar credenciais da conta de teste que aparecem no histórico público do Git.
 
 ## Segurança operacional
 

@@ -37,9 +37,9 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-async def _ticket_event(ticket_id: str, actor_id: str, kind: str, text: str = "") -> dict:
+async def _ticket_event(ticket_id: str, actor_id: str, kind: str, text: str = "", files: Optional[list[dict]] = None) -> dict:
     event = {"id": str(uuid.uuid4()), "ticket_id": ticket_id, "actor_id": actor_id,
-             "kind": kind, "text": text[:4000], "created_at": now_iso()}
+             "kind": kind, "text": text[:4000], "files": files or [], "created_at": now_iso()}
     await db.ticket_events.insert_one(dict(event))
     return event
 
@@ -179,12 +179,23 @@ async def list_ticket_events(ticket_id: str, me: dict = Depends(current_user)):
 @router.post("/{ticket_id}/comments", response_model=TicketEventOut)
 async def comment_ticket(ticket_id: str, body: TicketCommentCreate, me: dict = Depends(current_user)):
     ticket = await _accessible_ticket(ticket_id, me["user_id"])
-    event = await _ticket_event(ticket_id, me["user_id"], "comment", body.text.strip())
+    text = body.text.strip()
+    if not text and not body.file_ids:
+        raise HTTPException(status_code=422, detail="Escreva uma mensagem ou anexe um arquivo")
+    if len(set(body.file_ids)) != len(body.file_ids):
+        raise HTTPException(status_code=422, detail="Arquivo repetido")
+    files = []
+    for file_id in body.file_ids:
+        file_doc = await db.files.find_one({"id": file_id, "user_id": me["user_id"]}, {"_id": 0, "id": 1, "name": 1, "content_type": 1, "size": 1})
+        if not file_doc:
+            raise HTTPException(status_code=404, detail="Arquivo não encontrado")
+        files.append(file_doc)
+    event = await _ticket_event(ticket_id, me["user_id"], "comment", text, files)
     from routers.productivity import create_activity
 
     recipients = {ticket["requester_id"], ticket.get("assignee_id")} - {None, me["user_id"]}
     for recipient in recipients:
-        await create_activity(recipient, "ticket", f"Nova resposta no chamado #{ticket['number']}", body.text.strip()[:180],
+        await create_activity(recipient, "ticket", f"Nova resposta no chamado #{ticket['number']}", text[:180] or "Compartilhou um anexo",
                               actor_id=me["user_id"], ticket_id=ticket_id, message_id=ticket.get("source_message_id"))
     return TicketEventOut(**event)
 
@@ -198,7 +209,7 @@ async def update_ticket(ticket_id: str, body: TicketUpdate, me: dict = Depends(c
     changes = body.model_dump(exclude_unset=True)
     if "category_id" in changes and not await db.ticket_categories.find_one({"id": changes["category_id"]}):
         raise HTTPException(status_code=422, detail="Categoria inválida")
-    if "assignee_id" in changes and changes["assignee_id"] and not await db.users.find_one({"user_id": changes["assignee_id"]}):
+    if "assignee_id" in changes and changes["assignee_id"] and not await db.users.find_one({"user_id": changes["assignee_id"], "disabled": {"$ne": True}}):
         raise HTTPException(status_code=422, detail="Responsável inválido")
     if "status" in changes:
         changes["resolved_at"] = now_iso() if changes["status"] == "resolvido" else None

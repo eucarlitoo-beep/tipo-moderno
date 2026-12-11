@@ -21,9 +21,11 @@ import { NewsView } from "@/components/views/NewsView";
 import { TicketsView } from "@/components/views/TicketsView";
 import { SavedView } from "@/components/views/SavedView";
 import { IntegrationsView } from "@/components/views/IntegrationsView";
+import { CanvasView } from "@/components/views/CanvasView";
+import { AdminUsersView } from "@/components/views/AdminUsersView";
 import type { NewsCategoryId } from "@/lib/types";
 
-const SPECIAL_VIEWS = ["home", "activity", "news", "tickets", "saved", "tasks", "integrations"];
+const SPECIAL_VIEWS = ["home", "activity", "news", "tickets", "saved", "tasks", "integrations", "canvas", "admin-users"];
 
 function Splash({ label }: { label: string }) {
   return (
@@ -216,6 +218,10 @@ function SignedInWorkspace() {
             <SavedView key={view} initialKind={view === "tasks" ? "task" : "saved"} onOpenNav={openNav} />
           ) : view === "integrations" ? (
             <IntegrationsView onOpenNav={openNav} />
+          ) : view === "canvas" ? (
+            <CanvasView onOpenNav={openNav} />
+          ) : view === "admin-users" ? (
+            ctx.me.is_admin ? <AdminUsersView onOpenNav={openNav} /> : <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Apenas administradores podem acessar esta área.</div>
           ) : isActivity ? (
             <MentionsView onOpenNav={openNav} />
           ) : active ? (

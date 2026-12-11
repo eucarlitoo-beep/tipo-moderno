@@ -1,7 +1,7 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { motion, useScroll, useSpring } from "motion/react";
-import { ArrowLeft, ExternalLink, Globe2, Languages, Minus, Plus } from "lucide-react";
+import { ArrowLeft, Bookmark, BookmarkCheck, ExternalLink, Globe2, Languages, Minus, Plus, Volume2, VolumeX } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { apiGet, errorMessage } from "@/lib/api";
 import type { ArticleBlock, ArticleOut, NewsItem } from "@/lib/types";
@@ -29,11 +29,12 @@ function Block({ b }: { b: ArticleBlock }) {
   return <p className="mb-[1.1em]">{b.text}</p>;
 }
 
-function ReaderBody({ item, onClose }: { item: NewsItem; onClose: () => void }) {
+function ReaderBody({ item, onClose, saved, onSave }: { item: NewsItem; onClose: () => void; saved: boolean; onSave: () => void }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const { scrollYProgress } = useScroll({ container: scrollRef });
   const progress = useSpring(scrollYProgress, { stiffness: 200, damping: 30 });
   const [size, setSize] = useState(readSize);
+  const [speaking, setSpeaking] = useState(false);
   const article = useQuery({
     queryKey: ["news-article", item.id],
     queryFn: () => apiGet<ArticleOut>(`/news/${item.id}/article`),
@@ -47,6 +48,23 @@ function ReaderBody({ item, onClose }: { item: NewsItem; onClose: () => void }) 
   };
   const minutes = article.data?.reading_minutes;
   const full = article.data?.status === "full";
+  const toggleSpeech = () => {
+    if (!("speechSynthesis" in window)) return;
+    if (speaking) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+      return;
+    }
+    const content = [item.title, item.summary, ...(article.data?.blocks ?? []).map((block) => block.text)].filter(Boolean).join(". ");
+    const utterance = new SpeechSynthesisUtterance(content);
+    utterance.lang = "pt-BR";
+    utterance.onend = () => setSpeaking(false);
+    utterance.onerror = () => setSpeaking(false);
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utterance);
+    setSpeaking(true);
+  };
+  useEffect(() => () => window.speechSynthesis?.cancel(), []);
 
   return (
     <div className="flex h-full flex-col">
@@ -56,6 +74,12 @@ function ReaderBody({ item, onClose }: { item: NewsItem; onClose: () => void }) 
           <ArrowLeft className="size-4" /> Voltar
         </button>
         <span className="hidden type-eyebrow text-[10px] text-muted-foreground sm:inline">Modo leitura</span>
+        <button type="button" onClick={toggleSpeech} disabled={article.isPending || !("speechSynthesis" in window)} aria-label={speaking ? "Parar leitura em voz alta" : "Ouvir matéria"} title={speaking ? "Parar leitura" : "Ouvir matéria"} data-testid="reader-speech-btn" className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-primary disabled:opacity-40">
+          {speaking ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
+        </button>
+        <button type="button" onClick={onSave} aria-label={saved ? "Remover das notícias salvas" : "Salvar notícia"} title={saved ? "Remover dos salvos" : "Salvar para depois"} data-testid="reader-save-news-btn" className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-primary">
+          {saved ? <BookmarkCheck className="size-4 text-primary" /> : <Bookmark className="size-4" />}
+        </button>
         <div className="ml-auto flex items-center gap-1 rounded-xl border border-border p-0.5" role="group" aria-label="Tamanho do texto" data-testid="reader-size-controls">
           <button type="button" onClick={() => step(-1)} disabled={size === SIZES[0]} aria-label="Diminuir texto" data-testid="reader-size-down-btn" className="grid size-8 place-items-center rounded-lg text-muted-foreground transition-[color,background-color] hover:bg-muted hover:text-foreground disabled:opacity-35">
             <Minus className="size-3.5" />
@@ -132,7 +156,7 @@ function ReaderBody({ item, onClose }: { item: NewsItem; onClose: () => void }) 
 }
 
 /** Full-screen editorial reader. Pass `item` to open, `null` to close. */
-export function NewsReader({ item, onClose }: { item: NewsItem | null; onClose: () => void }) {
+export function NewsReader({ item, onClose, saved = false, onSave = () => {} }: { item: NewsItem | null; onClose: () => void; saved?: boolean; onSave?: () => void }) {
   return (
     <Dialog open={!!item} onOpenChange={(o) => !o && onClose()}>
       <DialogContent
@@ -140,7 +164,7 @@ export function NewsReader({ item, onClose }: { item: NewsItem | null; onClose: 
         className="top-0 left-0 block h-dvh w-screen max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none bg-background p-0 text-base ring-0 sm:max-w-none"
         data-testid="news-reader"
       >
-        {item && <ReaderBody key={item.id} item={item} onClose={onClose} />}
+        {item && <ReaderBody key={item.id} item={item} onClose={onClose} saved={saved} onSave={onSave} />}
       </DialogContent>
     </Dialog>
   );

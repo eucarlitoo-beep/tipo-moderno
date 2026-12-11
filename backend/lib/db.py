@@ -28,6 +28,8 @@ INDEXES: dict[str, list[IndexModel]] = {
         IndexModel([("members", ASCENDING)], name="members"),
         IndexModel([("dm_key", ASCENDING)], name="dm_key", sparse=True),
     ],
+    "channel_canvas": [IndexModel([("channel_id", ASCENDING)], name="canvas_channel", unique=True)],
+    "admin_audit": [IndexModel([("created_at", DESCENDING)], name="admin_audit_created")],
     "messages": [
         IndexModel([("id", ASCENDING)], name="id", unique=True),
         IndexModel([("channel_id", ASCENDING), ("parent_id", ASCENDING), ("created_at", DESCENDING), ("id", DESCENDING)], name="channel_parent_created_id"),
@@ -38,6 +40,7 @@ INDEXES: dict[str, list[IndexModel]] = {
     "files": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
     "news_translations": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
     "news_articles": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
+    "saved_news": [IndexModel([("user_id", ASCENDING), ("item.id", ASCENDING)], name="user_saved_news", unique=True)],
     "ai_messages": [IndexModel([("user_id", ASCENDING), ("channel_id", ASCENDING), ("created_at", ASCENDING)], name="user_channel_created")],
     "saved_items": [
         IndexModel([("id", ASCENDING)], name="id", unique=True),

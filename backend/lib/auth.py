@@ -4,7 +4,7 @@ import random
 import re
 import uuid
 
-from fastapi import Depends
+from fastapi import Depends, HTTPException
 
 from clerk_auth import require_user
 from lib.db import db
@@ -29,6 +29,8 @@ async def current_user(user: dict = Depends(require_user)) -> dict:
     uid = user["user_id"]
     doc = await db.users.find_one({"user_id": uid}, {"_id": 0})
     if doc:
+        if doc.get("disabled", False):
+            raise HTTPException(status_code=403, detail="Acesso ao workspace desativado")
         return doc
     doc = {
         "user_id": uid,

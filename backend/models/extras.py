@@ -87,7 +87,8 @@ class TicketUpdate(BaseModel):
 
 
 class TicketCommentCreate(BaseModel):
-    text: str = Field(min_length=1, max_length=4000)
+    text: str = Field(default="", max_length=4000)
+    file_ids: List[str] = Field(default_factory=list, max_length=6)
 
 
 class TicketEventOut(BaseModel):
@@ -96,6 +97,7 @@ class TicketEventOut(BaseModel):
     actor_id: str
     kind: Literal["created", "comment", "status", "assignment", "priority"]
     text: str = ""
+    files: List[dict] = Field(default_factory=list)
     created_at: str
 
 

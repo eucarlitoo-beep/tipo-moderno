@@ -61,6 +61,14 @@ class Hub:
             return True
         return False
 
+    async def close_user(self, uid: str, code: int = 4403) -> None:
+        """Close every active connection when an administrator disables an account."""
+        for ws in list(self.conns.get(uid, ())):
+            try:
+                await ws.close(code=code)
+            except Exception:
+                logger.debug("ws close failed for %s", uid)
+
     async def send(self, payload: dict, user_ids: Optional[Iterable[str]] = None, exclude: Optional[str] = None) -> None:
         """Send to the given users (None = everyone online), skipping `exclude`."""
         data = json.dumps(payload)

@@ -16,6 +16,15 @@ export interface UserOut {
   online: boolean;
 }
 
+export interface AdminUserOut {
+  user_id: string;
+  name: string;
+  handle: string;
+  email: string;
+  is_admin: boolean;
+  disabled: boolean;
+}
+
 export interface SyncIn {
   name: string;
   email: string;
@@ -144,6 +153,7 @@ export interface MessageCreate {
 export interface ThreadOut {
   parent: MessageOut;
   replies: MessageOut[];
+  has_more?: boolean;
 }
 
 export interface SearchOut {
@@ -219,6 +229,7 @@ export interface TicketEventOut {
   actor_id: string;
   kind: "created" | "comment" | "status" | "assignment" | "priority";
   text: string;
+  files?: FileMeta[];
   created_at: string;
 }
 

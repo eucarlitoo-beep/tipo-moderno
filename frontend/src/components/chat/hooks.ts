@@ -42,7 +42,7 @@ export const useMessages = (channelId: string | null) =>
   });
 
 export const useThread = (id: string) =>
-  useQuery({ queryKey: ["thread", id], queryFn: () => apiGet<ThreadOut>(`/messages/${id}/thread`) });
+  useQuery({ queryKey: ["thread", id], queryFn: () => apiGet<ThreadOut>(`/messages/${id}/thread?limit=50`) });
 
 export function channelLabel(ch: ChannelOut | undefined, meId: string, users: Record<string, UserOut>): string {
   if (!ch) return "";

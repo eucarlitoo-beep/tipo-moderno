@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { ClerkProvider, useAuth } from "@clerk/react";
+import { ptBR } from "@clerk/localizations";
 import { dark } from "@clerk/ui/themes";
 import { useTheme } from "next-themes";
 import { useQueryClient } from "@tanstack/react-query";
@@ -82,6 +83,7 @@ export default function ClerkAuthProvider({ children }: { children: ReactNode })
       publishableKey={config.publishable_key}
       proxyUrl={config.proxy_url || undefined}
       appearance={appearance}
+      localization={ptBR}
       routerPush={(to: string) => navigate(to)}
       routerReplace={(to: string) => navigate(to, { replace: true })}
       signInUrl="/sign-in"

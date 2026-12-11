@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "motion/react";
-import { ArrowDownWideNarrow, ArrowRight, Globe2, Languages, HeartPulse, Newspaper, RefreshCw, Search, ShieldCheck, Sparkles, GraduationCap, BookOpenText } from "lucide-react";
+import { ArrowDownWideNarrow, ArrowRight, Bookmark, Globe2, Languages, HeartPulse, Newspaper, RefreshCw, Search, ShieldCheck, Sparkles, GraduationCap, BookOpenText } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { toast } from "sonner";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { apiGet, errorMessage } from "@/lib/api";
+import { apiDelete, apiGet, apiPost, errorMessage } from "@/lib/api";
 import type { NewsCategoryId, NewsItem, NewsOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ViewShell, relTime } from "./ViewShell";
@@ -104,12 +105,22 @@ function NewsCard({ item, index, featured, onRead }: { item: NewsItem; index: nu
 }
 
 export function NewsView({ onOpenNav, initialCategory }: { onOpenNav: () => void; initialCategory?: NewsCategoryId }) {
+  const qc = useQueryClient();
   const [category, setCategory] = useState<NewsCategoryId | "todas">(initialCategory ?? "todas");
   const [region, setRegion] = useState("todas");
   const [sort, setSort] = useState("recentes");
   const [q, setQ] = useState("");
   const [term, setTerm] = useState("");
   const [reading, setReading] = useState<NewsItem | null>(null);
+  const [showSaved, setShowSaved] = useState(false);
+  const savedNews = useQuery({ queryKey: ["saved-news"], queryFn: () => apiGet<NewsItem[]>("/news/saved") });
+  const saveNews = useMutation({
+    mutationFn: (item: NewsItem) => savedNews.data?.some((saved) => saved.id === item.id)
+      ? apiDelete(`/news/saved/${encodeURIComponent(item.id)}`)
+      : apiPost<NewsItem>("/news/saved", item),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["saved-news"] }),
+    onError: (error) => toast.error(errorMessage(error, "Não foi possível atualizar as notícias salvas")),
+  });
   const news = useNews({ category: category === "todas" ? undefined : category, region: region === "todas" ? undefined : region, q: term, sort, limit: 90 });
   const cats = news.data?.categories ?? [];
   const activeCat = cats.find((c) => c.id === category);
@@ -121,11 +132,12 @@ export function NewsView({ onOpenNav, initialCategory }: { onOpenNav: () => void
       subtitle="Brasil e internacional"
       onOpenNav={onOpenNav}
       testid="news-view"
-      actions={
-        <button type="button" onClick={() => news.refetch()} aria-label="Atualizar notícias" title="Atualizar" data-testid="news-refresh-btn" className="grid size-8 place-items-center rounded-lg text-muted-foreground transition-[color,background-color] hover:bg-muted hover:text-primary">
+      actions={<div className="flex items-center gap-1">
+        <button type="button" onClick={() => setShowSaved((v) => !v)} aria-pressed={showSaved} title="Notícias salvas" data-testid="news-saved-toggle" className={cn("flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs", showSaved ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-primary")}><Bookmark className="size-4" /> Salvas</button>
+        {!showSaved && <button type="button" onClick={() => news.refetch()} aria-label="Atualizar notícias" title="Atualizar" data-testid="news-refresh-btn" className="grid size-8 place-items-center rounded-lg text-muted-foreground transition-[color,background-color] hover:bg-muted hover:text-primary">
           <RefreshCw className={cn("size-4", news.isFetching && "animate-spin")} />
-        </button>
-      }
+        </button>}
+      </div>}
     >
       <div className="mx-auto max-w-6xl p-4 sm:p-6">
         {/* editorial masthead */}
@@ -213,25 +225,29 @@ export function NewsView({ onOpenNav, initialCategory }: { onOpenNav: () => void
           <p className="mt-1 text-[11px] text-amber-500" data-testid="news-failed-sources">Fontes temporariamente indisponíveis: {news.data.failed_sources.join(", ")}</p>
         )}
 
-        {news.isError ? (
+        {showSaved && savedNews.isPending ? (
+          <p className="mt-16 text-center text-sm text-muted-foreground">Carregando notícias salvas…</p>
+        ) : showSaved && savedNews.isError ? (
+          <p className="mt-16 text-center text-sm text-destructive">Não foi possível carregar suas notícias salvas.</p>
+        ) : !showSaved && news.isError ? (
           <div className="mt-16 text-center" data-testid="news-error">
             <p className="type-h3">Não foi possível carregar as notícias</p>
             <p className="text-sm text-muted-foreground">{errorMessage(news.error)}</p>
             <button type="button" onClick={() => news.refetch()} className="mt-2 text-sm text-primary hover:underline">Tentar novamente</button>
           </div>
-        ) : news.isPending ? (
+        ) : !showSaved && news.isPending ? (
           <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 6 }).map((_, i) => <div key={i} className="h-72 animate-pulse rounded-2xl bg-muted" />)}
           </div>
-        ) : news.data.items.length === 0 ? (
-          <p className="mt-16 text-center text-sm text-muted-foreground" data-testid="news-empty">Nenhuma notícia encontrada para esse filtro.</p>
+        ) : (showSaved ? savedNews.data ?? [] : news.data?.items ?? []).length === 0 ? (
+          <p className="mt-16 text-center text-sm text-muted-foreground" data-testid="news-empty">{showSaved ? "Você ainda não salvou notícias." : "Nenhuma notícia encontrada para esse filtro."}</p>
         ) : (
-          <div className={cn("mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3", news.isPlaceholderData && "opacity-60 transition-opacity")} data-testid="news-grid">
-            {news.data.items.map((it, i) => <NewsCard key={it.id} item={it} index={i} featured={i === 0 && sort === "recentes" && !term} onRead={setReading} />)}
+          <div className={cn("mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3", !showSaved && news.isPlaceholderData && "opacity-60 transition-opacity")} data-testid="news-grid">
+            {(showSaved ? savedNews.data ?? [] : news.data?.items ?? []).map((it, i) => <NewsCard key={it.id} item={it} index={i} featured={!showSaved && i === 0 && sort === "recentes" && !term} onRead={setReading} />)}
           </div>
         )}
       </div>
-      <NewsReader item={reading} onClose={() => setReading(null)} />
+      <NewsReader item={reading} onClose={() => setReading(null)} saved={!!reading && !!savedNews.data?.some((item) => item.id === reading.id)} onSave={() => reading && saveNews.mutate(reading)} />
     </ViewShell>
   );
 }

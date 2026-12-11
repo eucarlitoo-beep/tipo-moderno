@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
@@ -6,7 +6,7 @@ import { Bot, Hash, Lock, MessageCircle, Pin, Sparkles, Trash2, Wand2, X, LogOut
 import { toast } from "sonner";
 import { apiDelete, apiGet, apiPost, apiStream, errorMessage } from "@/lib/api";
 import { RichText, fullDate, timeLabel } from "@/lib/format";
-import type { AIMessage, ChannelOut, MessageOut } from "@/lib/types";
+import type { AIMessage, ChannelOut, MessageOut, ThreadOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { displayName, TypingDots, UserAvatar } from "./Avatar";
@@ -37,7 +37,47 @@ function PanelShell({ title, icon, onClose, children, testid, actions }: { title
 /* ---------------- thread ---------------- */
 function ThreadPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const { openPanel } = useWorkspace();
+  const qc = useQueryClient();
   const { data, isLoading, isError } = useThread(id);
+  const scroller = useRef<HTMLDivElement>(null);
+  const oldHeight = useRef<number | null>(null);
+  const loadingLock = useRef(false);
+  const initialized = useRef(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  useEffect(() => { initialized.current = false; oldHeight.current = null; }, [id]);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el || !data) return;
+    if (!initialized.current) {
+      el.scrollTop = el.scrollHeight;
+      initialized.current = true;
+    } else if (oldHeight.current !== null) {
+      el.scrollTop += el.scrollHeight - oldHeight.current;
+      oldHeight.current = null;
+    }
+  }, [id, data?.parent.id, data?.replies.length]);
+  const loadOlder = async () => {
+    const first = data?.replies[0];
+    if (!first || loadingLock.current || !data?.has_more) return;
+    loadingLock.current = true;
+    setLoadingOlder(true);
+    oldHeight.current = scroller.current?.scrollHeight ?? null;
+    try {
+      const older = await apiGet<ThreadOut>(`/messages/${id}/thread?before=${encodeURIComponent(first.created_at)}&before_id=${encodeURIComponent(first.id)}&limit=50`);
+      qc.setQueryData<ThreadOut>(["thread", id], (current) => current ? {
+        ...current,
+        replies: [...older.replies, ...current.replies.filter((reply) => !older.replies.some((item) => item.id === reply.id))],
+        has_more: older.has_more,
+      } : current);
+      if (!older.replies.length) oldHeight.current = null;
+    } catch (error) {
+      oldHeight.current = null;
+      toast.error(errorMessage(error, "Não foi possível carregar respostas anteriores"));
+    } finally {
+      loadingLock.current = false;
+      setLoadingOlder(false);
+    }
+  };
   return (
     <PanelShell
       title="Thread"
@@ -56,10 +96,11 @@ function ThreadPanel({ id, onClose }: { id: string; onClose: () => void }) {
         <div className="p-6"><TypingDots /></div>
       ) : (
         <>
-          <div className="scroll-thin min-h-0 flex-1 overflow-y-auto pb-2">
+          <div ref={scroller} onScroll={(event) => { if (event.currentTarget.scrollTop < 48 && data.has_more && !loadingLock.current) void loadOlder(); }} className="scroll-thin min-h-0 flex-1 overflow-y-auto pb-2">
             <MessageItem message={data.parent} inThread />
+            {loadingOlder && <p className="sticky top-1 z-10 py-2 text-center text-xs text-muted-foreground">Carregando respostas anteriores…</p>}
             <div className="my-2 flex items-center gap-3 px-4 text-xs text-muted-foreground">
-              <span className="font-semibold text-primary" data-testid="thread-reply-count">{data.replies.length} {data.replies.length === 1 ? "resposta" : "respostas"}</span>
+              <span className="font-semibold text-primary" data-testid="thread-reply-count">{data.parent.reply_count} {data.parent.reply_count === 1 ? "resposta" : "respostas"}</span>
               <span className="h-px flex-1 bg-border" />
             </div>
             {data.replies.map((r, i) => (

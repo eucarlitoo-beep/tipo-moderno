@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
-import { Download, MessageCircle, Share2 } from "lucide-react";
+import { Download, MessageCircle, Send, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { VerseOut } from "@/lib/types";
+import type { FileMeta } from "@/lib/types";
+import { apiPost, apiUpload, errorMessage } from "@/lib/api";
+import { useWorkspace } from "@/components/chat/hooks";
 import { cn } from "@/lib/utils";
 
 type Format = "square" | "story";
@@ -132,8 +135,17 @@ async function render(v: VerseOut, dateLabel: string, format: Format): Promise<H
 const toBlob = (c: HTMLCanvasElement) => new Promise<Blob>((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new Error("png"))), "image/png"));
 
 export function VerseImageDialog({ verse, dateLabel, open, onOpenChange }: { verse: VerseOut | undefined; dateLabel: string; open: boolean; onOpenChange: (o: boolean) => void }) {
+  const { channels } = useWorkspace();
   const [format, setFormat] = useState<Format>("square");
   const [preview, setPreview] = useState<{ url: string; blob: Blob } | null>(null);
+  const [channelId, setChannelId] = useState("");
+  const [sending, setSending] = useState(false);
+  const availableChannels = channels.filter((channel) => channel.is_member);
+  useEffect(() => {
+    if (!availableChannels.some((channel) => channel.id === channelId)) {
+      setChannelId(availableChannels.find((channel) => channel.name === "geral")?.id ?? availableChannels[0]?.id ?? "");
+    }
+  }, [availableChannels, channelId]);
   const shareText = verse ? `“${verse.text}” — ${verse.reference} (Almeida)` : "";
 
   useEffect(() => {
@@ -176,6 +188,21 @@ export function VerseImageDialog({ verse, dateLabel, open, onOpenChange }: { ver
     }
     download();
     toast.success("Imagem baixada", { description: "Anexe a imagem na conversa do WhatsApp." });
+  };
+  const sendToChannel = async () => {
+    if (!preview || !verse || !channelId || sending) return;
+    setSending(true);
+    try {
+      const file = new File([preview.blob], fileName, { type: "image/png" });
+      const uploaded = await apiUpload<FileMeta>("/files", file);
+      await apiPost(`/channels/${channelId}/messages`, { text: shareText, file_ids: [uploaded.id] });
+      toast.success("Versículo enviado ao canal");
+      onOpenChange(false);
+    } catch (error) {
+      toast.error(errorMessage(error, "Não foi possível enviar ao canal"));
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -224,6 +251,13 @@ export function VerseImageDialog({ verse, dateLabel, open, onOpenChange }: { ver
           <a href={`https://wa.me/?text=${encodeURIComponent(shareText)}`} target="_blank" rel="noopener noreferrer" data-testid="verse-text-whatsapp-link" className="flex items-center gap-1.5 rounded-xl border border-border px-3.5 py-2.5 text-sm font-[560] transition-[border-color,color] hover:border-primary/50 hover:text-primary">
             <MessageCircle className="size-4" /> Só o texto
           </a>
+        </div>
+        <div className="flex items-center gap-2 border-t border-border pt-3">
+          <label htmlFor="verse-channel" className="text-xs text-muted-foreground">Enviar ao canal</label>
+          <select id="verse-channel" value={channelId} onChange={(event) => setChannelId(event.target.value)} className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background px-2 text-sm" disabled={!availableChannels.length}>
+            {availableChannels.map((channel) => <option key={channel.id} value={channel.id}>#{channel.name}</option>)}
+          </select>
+          <button type="button" onClick={() => void sendToChannel()} disabled={!preview || !channelId || sending} data-testid="verse-send-channel-btn" className="flex items-center gap-1.5 rounded-xl border border-primary/40 px-3 py-2 text-xs font-semibold text-primary hover:bg-primary/10 disabled:opacity-45"><Send className="size-3.5" /> {sending ? "Enviando…" : "Enviar"}</button>
         </div>
       </DialogContent>
     </Dialog>

@@ -90,10 +90,21 @@ export function RealtimeProvider({ meId, activeChannelId, children }: { meId: st
         qc.invalidateQueries({ queryKey: ["pins", channelId] });
       } else if (type === "channel.updated") {
         qc.invalidateQueries({ queryKey: ["channels"] });
+      } else if (type === "canvas.updated") {
+        qc.invalidateQueries({ queryKey: ["canvas", data.channel_id] });
       } else if (type === "activity.new") {
         const item = data.activity as ActivityOut;
         qc.invalidateQueries({ queryKey: ["activity"] });
         if (item.kind !== "mention") toast(item.title, { description: item.body || undefined });
+        if ("Notification" in window && Notification.permission === "granted" && document.visibilityState !== "visible") {
+          const notification = new Notification(item.title, { body: item.body || "Nova atividade no Nexus", tag: item.id });
+          notification.onclick = () => {
+            window.focus();
+            if (item.channel_id) window.location.assign(`/app/${encodeURIComponent(item.channel_id)}`);
+            else if (item.ticket_id) window.location.assign("/app/tickets");
+            notification.close();
+          };
+        }
       } else if (type === "call.started") {
         const channelId = data.channel_id as string;
         const media = data.media === "video" ? "vídeo" : "áudio";

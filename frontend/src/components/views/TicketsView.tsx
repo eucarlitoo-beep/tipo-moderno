@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "motion/react";
 import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { BarChart3, CalendarRange, CheckCircle2, CircleDot, Clock3, LifeBuoy, ListChecks, MapPin, MessageSquare, Plus, Search, Send } from "lucide-react";
+import { BarChart3, CalendarRange, CheckCircle2, CircleDot, Clock3, LifeBuoy, ListChecks, MapPin, MessageSquare, Paperclip, Plus, Search, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -10,8 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { apiGet, apiPatch, apiPost, errorMessage } from "@/lib/api";
-import type { TicketCategory, TicketCreate, TicketEventOut, TicketOut, TicketPriority, TicketStats, TicketStatus, TicketUpdate } from "@/lib/types";
+import { apiGet, apiPatch, apiPost, apiUpload, errorMessage } from "@/lib/api";
+import type { FileMeta, TicketCategory, TicketCreate, TicketEventOut, TicketOut, TicketPriority, TicketStats, TicketStatus, TicketUpdate } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { displayName, UserAvatar } from "@/components/chat/Avatar";
 import { useWorkspace } from "@/components/chat/hooks";
@@ -307,12 +307,26 @@ function TicketRow({ t, cats, canManage }: { t: TicketOut; cats: Record<string, 
   const { users } = useWorkspace();
   const [expanded, setExpanded] = useState(false);
   const [comment, setComment] = useState("");
+  const [attachments, setAttachments] = useState<FileMeta[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const events = useQuery({ queryKey: ["ticket-events", t.id], queryFn: () => apiGet<TicketEventOut[]>(`/tickets/${t.id}/events`), enabled: expanded });
   const sendComment = useMutation({
-    mutationFn: () => apiPost<TicketEventOut>(`/tickets/${t.id}/comments`, { text: comment.trim() }),
-    onSuccess: () => { setComment(""); qc.invalidateQueries({ queryKey: ["ticket-events", t.id] }); },
+    mutationFn: () => apiPost<TicketEventOut>(`/tickets/${t.id}/comments`, { text: comment.trim(), file_ids: attachments.map((file) => file.id) }),
+    onSuccess: () => { setComment(""); setAttachments([]); qc.invalidateQueries({ queryKey: ["ticket-events", t.id] }); },
     onError: (e) => toast.error(errorMessage(e)),
   });
+  const uploadAttachments = async (files: FileList | null) => {
+    if (!files?.length) return;
+    for (const file of Array.from(files).slice(0, Math.max(0, 6 - attachments.length))) {
+      if (file.size > 8 * 1024 * 1024) { toast.error(`${file.name} é maior que 8 MB`); continue; }
+      setUploading(true);
+      try { const uploaded = await apiUpload<FileMeta>("/files", file); setAttachments((items) => [...items, uploaded]); }
+      catch (error) { toast.error(errorMessage(error, "Falha no envio do anexo")); }
+      finally { setUploading(false); }
+    }
+    if (fileInput.current) fileInput.current.value = "";
+  };
   const update = useMutation({
     mutationFn: (body: TicketUpdate) => apiPatch<TicketOut>(`/tickets/${t.id}`, body),
     onSuccess: () => {
@@ -364,12 +378,16 @@ function TicketRow({ t, cats, canManage }: { t: TicketOut; cats: Record<string, 
           {events.isPending ? <p className="text-xs text-muted-foreground">Carregando histórico…</p> : events.isError ? <p className="text-xs text-destructive">Não foi possível carregar o histórico.</p> : <ol className="max-h-48 space-y-2 overflow-auto">
             {(events.data ?? []).map((event) => <li key={event.id} className="rounded-lg bg-muted/50 px-3 py-2 text-xs">
               <span className="font-semibold">{users[event.actor_id] ? displayName(users[event.actor_id]) : "Usuário"}</span>
-              <span className="text-muted-foreground"> · {event.kind === "comment" ? event.text : event.text || event.kind} · {relTime(event.created_at)}</span>
+              <span className="text-muted-foreground"> · {event.kind === "comment" ? event.text || "Anexo compartilhado" : event.text || event.kind} · {relTime(event.created_at)}</span>
+              {event.files?.map((file) => <a key={file.id} href={`/api/files/${file.id}?download=1`} className="mt-1 block truncate text-primary hover:underline">📎 {file.name}</a>)}
             </li>)}
           </ol>}
-          <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (comment.trim()) sendComment.mutate(); }}>
+          {attachments.length > 0 && <div className="flex flex-wrap gap-1">{attachments.map((file) => <button key={file.id} type="button" onClick={() => setAttachments((items) => items.filter((item) => item.id !== file.id))} className="rounded-md bg-muted px-2 py-1 text-xs">📎 {file.name} ×</button>)}</div>}
+          <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (comment.trim() || attachments.length) sendComment.mutate(); }}>
             <Textarea value={comment} onChange={(e) => setComment(e.target.value)} maxLength={4000} rows={2} placeholder="Escreva uma atualização…" aria-label="Comentário do chamado" />
-            <Button type="submit" size="icon" aria-label="Enviar comentário" disabled={!comment.trim() || sendComment.isPending}><Send className="size-4" /></Button>
+            <input ref={fileInput} type="file" multiple hidden onChange={(event) => void uploadAttachments(event.target.files)} />
+            <Button type="button" size="icon" variant="outline" aria-label="Anexar arquivo" onClick={() => fileInput.current?.click()} disabled={uploading || attachments.length >= 6}><Paperclip className="size-4" /></Button>
+            <Button type="submit" size="icon" aria-label="Enviar comentário" disabled={(!comment.trim() && !attachments.length) || sendComment.isPending || uploading}><Send className="size-4" /></Button>
           </form>
         </div>}
       </div>

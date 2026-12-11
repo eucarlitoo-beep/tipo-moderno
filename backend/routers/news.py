@@ -316,6 +316,32 @@ def _blocks(md: str, title: str) -> list[dict]:
     return out
 
 
+@router.get("/saved", response_model=List[NewsItem])
+async def list_saved_news(me: dict = Depends(current_user)):
+    docs = await db.saved_news.find({"user_id": me["user_id"]}, {"_id": 0, "item": 1}).sort("saved_at", -1).to_list(500)
+    return [NewsItem(**doc["item"]) for doc in docs]
+
+
+@router.post("/saved", response_model=NewsItem)
+async def save_news_item(item: NewsItem, me: dict = Depends(current_user)):
+    if not item.url.startswith(("https://", "http://")):
+        raise HTTPException(status_code=422, detail="Link da notícia inválido")
+    await db.saved_news.update_one(
+        {"user_id": me["user_id"], "item.id": item.id},
+        {"$set": {"item": item.model_dump(), "saved_at": datetime.now(timezone.utc).isoformat()}},
+        upsert=True,
+    )
+    return item
+
+
+@router.delete("/saved/{news_id}")
+async def remove_saved_news(news_id: str, me: dict = Depends(current_user)):
+    result = await db.saved_news.delete_one({"user_id": me["user_id"], "item.id": news_id})
+    if not result.deleted_count:
+        raise HTTPException(status_code=404, detail="Notícia salva não encontrada")
+    return {"ok": True}
+
+
 async def _extract(url: str) -> str:
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
                "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8"}

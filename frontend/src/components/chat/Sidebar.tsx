@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useClerk } from "@clerk/react";
 import { AnimatePresence, motion } from "motion/react";
-import { AtSign, Bookmark, ChevronDown, Hash, Home, LifeBuoy, Link2, ListTodo, Lock, LogOut, MessagesSquare, Newspaper, Plus, Search, Settings2, Smile, Sparkles } from "lucide-react";
+import { AtSign, Bookmark, ChevronDown, FileText, Hash, Home, LifeBuoy, Link2, ListTodo, Lock, LogOut, MessagesSquare, Newspaper, Plus, Search, Settings2, Shield, Smile, Sparkles } from "lucide-react";
 import { useTheme } from "next-themes";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { LogoMark } from "@/components/brand/Brand";
@@ -21,6 +21,11 @@ function UserMenu({ onStatus, compact }: { onStatus: () => void; compact?: boole
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { signOut } = useClerk();
   const { resolvedTheme, setTheme } = useTheme();
+  const requestBrowserNotifications = async () => {
+    if (!("Notification" in window)) return;
+    const permission = await Notification.requestPermission();
+    if (permission === "granted") new Notification("Notificações ativadas", { body: "Você receberá alertas de atividade do Nexus." });
+  };
   useEffect(() => applyTypeface(getTypeface(me.user_id)), [me.user_id]);
   return (
     <>
@@ -45,6 +50,7 @@ function UserMenu({ onStatus, compact }: { onStatus: () => void; compact?: boole
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onStatus} data-testid="set-status-btn"><Smile className="size-4" /> Definir status</DropdownMenuItem>
         <DropdownMenuItem onClick={() => setSettingsOpen(true)} data-testid="profile-settings-btn"><Settings2 className="size-4" /> Personalizar perfil</DropdownMenuItem>
+        {"Notification" in window && Notification.permission === "default" && <DropdownMenuItem onClick={() => void requestBrowserNotifications()} data-testid="enable-browser-notifications-btn"><AtSign className="size-4" /> Ativar notificações</DropdownMenuItem>}
         <DropdownMenuItem onClick={() => setTheme(resolvedTheme === "light" ? "dark" : "light")} data-testid="menu-theme-toggle"><Sparkles className="size-4" /> Tema {resolvedTheme === "light" ? "escuro" : "claro"}</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onClick={() => signOut({ redirectUrl: "/" })} data-testid="sign-out-btn"><LogOut className="size-4" /> Sair</DropdownMenuItem>
@@ -79,7 +85,7 @@ function SignOutButton({ compact = false }: { compact?: boolean }) {
 export function Rail({ onStatus }: { onStatus: () => void }) {
   const { me, activeChannelId, chatChannelId, goToChannel, openSearch, channels } = useWorkspace();
   const { data: unreadActivity = [] } = useQuery({ queryKey: ["activity", "unread"], queryFn: () => apiGet<ActivityOut[]>("/activity?filter=unread"), refetchInterval: 60_000 });
-  const special = ["home", "activity", "news", "tickets", "saved", "tasks", "integrations"];
+  const special = ["home", "activity", "news", "tickets", "saved", "tasks", "integrations", "canvas", "admin-users"];
   const items = [
     { id: "home", icon: Home, label: "Início", active: activeChannelId === "home", act: () => goToChannel("") },
     { id: "chat", icon: MessagesSquare, label: "Chat", active: !!activeChannelId && !special.includes(activeChannelId), act: () => goToChannel(chatChannelId ?? "") },
@@ -87,8 +93,10 @@ export function Rail({ onStatus }: { onStatus: () => void }) {
     { id: "saved", icon: Bookmark, label: "Salvos", active: activeChannelId === "saved", act: () => goToChannel("saved") },
     { id: "tasks", icon: ListTodo, label: "Tarefas", active: activeChannelId === "tasks", act: () => goToChannel("tasks") },
     { id: "news", icon: Newspaper, label: "Notícias", active: activeChannelId === "news", act: () => goToChannel("news") },
+    { id: "canvas", icon: FileText, label: "Canvas", active: activeChannelId === "canvas", act: () => goToChannel("canvas") },
     { id: "activity", icon: AtSign, label: "Atividade", active: activeChannelId === "activity", act: () => goToChannel("activity"), badge: unreadActivity.length },
     ...(me.is_admin ? [{ id: "integrations", icon: Link2, label: "Integrações", active: activeChannelId === "integrations", act: () => goToChannel("integrations") }] : []),
+    ...(me.is_admin ? [{ id: "admin-users", icon: Shield, label: "Administração", active: activeChannelId === "admin-users", act: () => goToChannel("admin-users") }] : []),
     { id: "search", icon: Search, label: "Buscar", active: false, act: openSearch },
   ];
   return (
@@ -199,10 +207,12 @@ export function Sidebar({ onCreateChannel, onNewDM, onStatus, onNavigate }: { on
           <NavItem active={activeChannelId === "news"} onClick={nav(() => goToChannel("news"))} testid="sidebar-news-btn">
             <Newspaper className="size-4" /> Notícias
           </NavItem>
+          <NavItem active={activeChannelId === "canvas"} onClick={nav(() => goToChannel("canvas"))} testid="sidebar-canvas-btn"><FileText className="size-4" /> Canvas compartilhado</NavItem>
           <NavItem active={activeChannelId === "activity"} onClick={nav(() => goToChannel("activity"))} testid="sidebar-activity-btn">
             <AtSign className="size-4" /> Atividade
           </NavItem>
           {me.is_admin && <NavItem active={activeChannelId === "integrations"} onClick={nav(() => goToChannel("integrations"))} testid="sidebar-integrations-btn"><Link2 className="size-4" /> Integrações</NavItem>}
+          {me.is_admin && <NavItem active={activeChannelId === "admin-users"} onClick={nav(() => goToChannel("admin-users"))} testid="sidebar-admin-users-btn"><Shield className="size-4" /> Administração</NavItem>}
         </div>
       </div>
 

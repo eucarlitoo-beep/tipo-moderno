@@ -16,7 +16,7 @@ from lib.realtime import broadcast_channel, hub
 from lib.uploads import read_limited_upload, safe_content_type
 from routers.gifs import is_giphy_url
 from models.chat import (
-    ChannelCreate, ChannelOut, ChannelUpdate, DMCreate, FileMeta, MessageCreate, MessageEdit, ProfilePreferencesIn,
+    AdminUserAccessUpdate, AdminUserOut, CanvasUpdate, ChannelCreate, ChannelOut, ChannelUpdate, DMCreate, FileMeta, MessageCreate, MessageEdit, ProfilePreferencesIn,
     MessageOut, ReactionIn, SearchOut, StatusIn, SyncIn, ThreadOut, UserOut,
 )
 
@@ -113,8 +113,37 @@ async def set_status(body: StatusIn, me: dict = Depends(current_user)):
 async def list_users(me: dict = Depends(current_user)):
     docs = await db.users.find({}, {"_id": 0}).sort("name", 1).to_list(1000)
     if not is_admin(me["user_id"]):
-        docs = [{**doc, "email": doc.get("email", "") if doc["user_id"] == me["user_id"] else ""} for doc in docs]
+        docs = [{**doc, "email": doc.get("email", "") if doc["user_id"] == me["user_id"] else ""} for doc in docs if not doc.get("disabled")]
     return [user_out(d) for d in docs]
+
+
+@router.get("/admin/users", response_model=List[AdminUserOut])
+async def list_admin_users(me: dict = Depends(current_user)):
+    require_admin(me["user_id"])
+    docs = await db.users.find({"bot": {"$ne": True}}, {"_id": 0}).sort("name", 1).to_list(1000)
+    return [AdminUserOut(user_id=d["user_id"], name=d.get("name", "Membro"), handle=d.get("handle", ""), email=d.get("email", ""), is_admin=is_admin(d["user_id"]), disabled=bool(d.get("disabled"))) for d in docs]
+
+
+@router.patch("/admin/users/{user_id}", response_model=AdminUserOut)
+async def update_admin_user_access(user_id: str, body: AdminUserAccessUpdate, me: dict = Depends(current_user)):
+    require_admin(me["user_id"])
+    if user_id == me["user_id"] or is_admin(user_id):
+        raise HTTPException(status_code=422, detail="Não é permitido desativar sua conta ou uma conta administradora")
+    user = await db.users.find_one({"user_id": user_id}, {"_id": 0})
+    if not user:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado")
+    updated_at = now_iso()
+    await db.users.update_one({"user_id": user_id}, {"$set": {"disabled": body.disabled, "disabled_at": updated_at if body.disabled else None}})
+    await db.admin_audit.insert_one({"actor_id": me["user_id"], "target_id": user_id, "action": "disabled" if body.disabled else "enabled", "created_at": updated_at})
+    if body.disabled:
+        await hub.close_user(user_id)
+    return AdminUserOut(user_id=user_id, name=user.get("name", "Membro"), handle=user.get("handle", ""), email=user.get("email", ""), is_admin=False, disabled=body.disabled)
+
+
+@router.get("/admin/audit")
+async def list_admin_audit(limit: int = Query(100, ge=1, le=500), me: dict = Depends(current_user)):
+    require_admin(me["user_id"])
+    return await db.admin_audit.find({}, {"_id": 0}).sort("created_at", -1).to_list(limit)
 
 
 # ---------------------------------------------------------------- channels
@@ -168,6 +197,24 @@ async def update_channel(channel_id: str, body: ChannelUpdate, me: dict = Depend
     ch["topic"] = body.topic
     await broadcast_channel(ch, {"type": "channel.updated", "channel_id": channel_id})
     return ChannelOut(**ch)
+
+
+@router.get("/channels/{channel_id}/canvas")
+async def get_channel_canvas(channel_id: str, me: dict = Depends(current_user)):
+    await get_channel_for(channel_id, me["user_id"])
+    doc = await db.channel_canvas.find_one({"channel_id": channel_id}, {"_id": 0})
+    return doc or {"channel_id": channel_id, "content": "", "updated_at": None, "updated_by": None}
+
+
+@router.put("/channels/{channel_id}/canvas")
+async def save_channel_canvas(channel_id: str, body: CanvasUpdate, me: dict = Depends(current_user)):
+    channel = await get_channel_for(channel_id, me["user_id"])
+    if channel.get("is_dm"):
+        raise HTTPException(status_code=422, detail="Canvas não está disponível em mensagens diretas")
+    doc = {"channel_id": channel_id, "content": body.content, "updated_at": now_iso(), "updated_by": me["user_id"]}
+    await db.channel_canvas.update_one({"channel_id": channel_id}, {"$set": doc}, upsert=True)
+    await broadcast_channel(channel, {"type": "canvas.updated", "channel_id": channel_id}, exclude=me["user_id"])
+    return doc
 
 
 @router.post("/channels/{channel_id}/join", response_model=ChannelOut)
@@ -289,10 +336,20 @@ async def post_message(channel_id: str, body: MessageCreate, me: dict = Depends(
 
 
 @router.get("/messages/{message_id}/thread", response_model=ThreadOut)
-async def get_thread(message_id: str, me: dict = Depends(current_user)):
+async def get_thread(
+    message_id: str,
+    before: Optional[str] = Query(None, max_length=40),
+    before_id: Optional[str] = Query(None, max_length=80),
+    limit: int = Query(50, ge=1, le=100),
+    me: dict = Depends(current_user),
+):
     msg, _ = await get_message_for(message_id, me["user_id"])
-    replies = await db.messages.find({"parent_id": message_id}, {"_id": 0}).sort("created_at", 1).to_list(500)
-    return ThreadOut(parent=MessageOut(**msg), replies=[MessageOut(**r) for r in replies])
+    query: dict = {"parent_id": message_id}
+    if before:
+        query["$or"] = [{"created_at": {"$lt": before}}, {"created_at": before, "id": {"$lt": before_id or ""}}]
+    replies = await db.messages.find(query, {"_id": 0}).sort([("created_at", -1), ("id", -1)]).to_list(limit + 1)
+    has_more = len(replies) > limit
+    return ThreadOut(parent=MessageOut(**msg), replies=[MessageOut(**r) for r in reversed(replies[:limit])], has_more=has_more)
 
 
 @router.patch("/messages/{message_id}", response_model=MessageOut)
@@ -428,6 +485,13 @@ async def get_file(file_id: str, download: Optional[int] = None, me: dict = Depe
             break
         except HTTPException:
             continue
+    if not allowed:
+        ticket_refs = await db.ticket_events.find({"files.id": file_id}, {"_id": 0, "ticket_id": 1}).to_list(100)
+        for ref in ticket_refs:
+            ticket = await db.tickets.find_one({"id": ref["ticket_id"]}, {"_id": 0, "requester_id": 1, "assignee_id": 1})
+            if ticket and (is_admin(me["user_id"]) or me["user_id"] in {ticket.get("requester_id"), ticket.get("assignee_id")}):
+                allowed = True
+                break
     if not allowed:
         raise HTTPException(status_code=404, detail="Arquivo não encontrado")
     data = bytes(doc["data"])

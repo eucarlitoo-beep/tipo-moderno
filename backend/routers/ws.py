@@ -24,6 +24,10 @@ async def ws_endpoint(ws: WebSocket):
         await ws.close(code=4401)
         return
     uid = claims["sub"]
+    profile = await db.users.find_one({"user_id": uid}, {"_id": 0, "disabled": 1})
+    if profile and profile.get("disabled"):
+        await ws.close(code=4403)
+        return
     await ws.accept()
     if await hub.connect(uid, ws):
         await hub.send({"type": "presence", "user_id": uid, "online": True}, exclude=uid)
