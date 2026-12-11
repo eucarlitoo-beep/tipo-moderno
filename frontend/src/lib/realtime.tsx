@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { getAuthToken } from "@/lib/api";
+import { apiPost } from "@/lib/api";
 import type { ActivityOut, MessageOut, ThreadOut, UserOut } from "@/lib/types";
 
 type TypingMap = Record<string, Record<string, number>>; // key -> user_id -> expiresAt
@@ -136,14 +136,17 @@ export function RealtimeProvider({ meId, activeChannelId, children }: { meId: st
 
     const connect = async () => {
       if (stopped) return;
-      const token = await getAuthToken();
-      if (stopped) return;
-      if (!token) {
-        timer = setTimeout(connect, 2000);
+      let ticket: string;
+      try {
+        const result = await apiPost<{ ticket: string }>("/ws-ticket");
+        ticket = result.ticket;
+      } catch {
+        if (!stopped) timer = setTimeout(connect, 2000);
         return;
       }
+      if (stopped) return;
       const proto = window.location.protocol === "https:" ? "wss" : "ws";
-      const ws = new WebSocket(`${proto}://${window.location.host}/api/ws?token=${encodeURIComponent(token)}`);
+      const ws = new WebSocket(`${proto}://${window.location.host}/api/ws?ticket=${encodeURIComponent(ticket)}`);
       wsRef.current = ws;
       ws.onopen = () => {
         retry = 0;

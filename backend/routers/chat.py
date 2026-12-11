@@ -11,12 +11,12 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 
 from lib.auth import current_user, unique_handle
 from lib.db import db
-from lib.permissions import is_admin, require_admin
+from lib.permissions import environment_admin_ids, is_admin, refresh_dynamic_admin_ids, require_admin
 from lib.realtime import broadcast_channel, hub
 from lib.uploads import read_limited_upload, safe_content_type
 from routers.gifs import is_giphy_url
 from models.chat import (
-    AdminUserAccessUpdate, AdminUserOut, CanvasUpdate, ChannelCreate, ChannelOut, ChannelUpdate, DMCreate, FileMeta, MessageCreate, MessageEdit, ProfilePreferencesIn,
+    AdminUserAccessUpdate, AdminUserOut, AdminUserRoleUpdate, CanvasUpdate, ChannelCreate, ChannelOut, ChannelUpdate, DMCreate, FileMeta, MessageCreate, MessageEdit, ProfilePreferencesIn,
     MessageOut, ReactionIn, SearchOut, StatusIn, SyncIn, ThreadOut, UserOut,
 )
 
@@ -121,7 +121,32 @@ async def list_users(me: dict = Depends(current_user)):
 async def list_admin_users(me: dict = Depends(current_user)):
     require_admin(me["user_id"])
     docs = await db.users.find({"bot": {"$ne": True}}, {"_id": 0}).sort("name", 1).to_list(1000)
-    return [AdminUserOut(user_id=d["user_id"], name=d.get("name", "Membro"), handle=d.get("handle", ""), email=d.get("email", ""), is_admin=is_admin(d["user_id"]), disabled=bool(d.get("disabled"))) for d in docs]
+    env_admins = environment_admin_ids()
+    return [AdminUserOut(user_id=d["user_id"], name=d.get("name", "Membro"), handle=d.get("handle", ""), email=d.get("email", ""), is_admin=is_admin(d["user_id"]), disabled=bool(d.get("disabled")), role_managed=d["user_id"] not in env_admins) for d in docs]
+
+
+@router.patch("/admin/users/{user_id}/role", response_model=AdminUserOut)
+async def update_admin_user_role(user_id: str, body: AdminUserRoleUpdate, me: dict = Depends(current_user)):
+    require_admin(me["user_id"])
+    if user_id == me["user_id"]:
+        raise HTTPException(status_code=422, detail="Não é permitido alterar seu próprio papel")
+    if user_id in environment_admin_ids():
+        raise HTTPException(status_code=422, detail="O papel deste administrador é controlado pela configuração do servidor")
+    user = await db.users.find_one({"user_id": user_id}, {"_id": 0})
+    if not user:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado")
+    if body.role == "admin" and user.get("disabled"):
+        raise HTTPException(status_code=422, detail="Restaure o acesso do usuário antes de promovê-lo")
+    updated_at = now_iso()
+    if body.role == "admin":
+        await db.users.update_one({"user_id": user_id}, {"$set": {"role": "admin"}})
+    else:
+        await db.users.update_one({"user_id": user_id}, {"$unset": {"role": ""}})
+    await refresh_dynamic_admin_ids()
+    await db.admin_audit.insert_one({"actor_id": me["user_id"], "target_id": user_id, "action": "promoted" if body.role == "admin" else "demoted", "created_at": updated_at})
+    if body.role != "admin":
+        await hub.close_user(user_id)
+    return AdminUserOut(user_id=user_id, name=user.get("name", "Membro"), handle=user.get("handle", ""), email=user.get("email", ""), is_admin=body.role == "admin", disabled=bool(user.get("disabled")), role_managed=True)
 
 
 @router.patch("/admin/users/{user_id}", response_model=AdminUserOut)

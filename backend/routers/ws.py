@@ -2,11 +2,14 @@
 
 import json
 import logging
+import hashlib
+import os
+import secrets
+from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
-from starlette.concurrency import run_in_threadpool
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 
-from clerk_auth import verify_session_token
+from lib.auth import current_user
 from lib.db import db
 from lib.permissions import is_admin
 from lib.realtime import broadcast_channel, hub
@@ -15,15 +18,44 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
+@router.post("/ws-ticket")
+async def create_ws_ticket(me: dict = Depends(current_user)):
+    ticket = secrets.token_urlsafe(32)
+    expires_at = datetime.now(timezone.utc) + timedelta(seconds=30)
+    await db.ws_tickets.insert_one({
+        "ticket_hash": hashlib.sha256(ticket.encode()).hexdigest(),
+        "user_id": me["user_id"],
+        "expires_at": expires_at,
+    })
+    return {"ticket": ticket, "expires_at": expires_at.isoformat()}
+
+
+@router.get("/calls/ice-servers")
+async def get_call_ice_servers(_: dict = Depends(current_user)):
+    servers: list[dict] = [{"urls": "stun:stun.l.google.com:19302"}]
+    turn_urls = [url.strip() for url in os.getenv("TURN_URLS", "").split(",") if url.strip()]
+    turn_username = os.getenv("TURN_USERNAME", "").strip()
+    turn_credential = os.getenv("TURN_CREDENTIAL", "").strip()
+    if turn_urls and turn_username and turn_credential:
+        servers.append({"urls": turn_urls, "username": turn_username, "credential": turn_credential})
+    return {"ice_servers": servers}
+
+
 @router.websocket("/ws")
 async def ws_endpoint(ws: WebSocket):
-    token = ws.query_params.get("token", "")
-    try:
-        claims = await run_in_threadpool(verify_session_token, token)
-    except HTTPException:
+    ticket = ws.query_params.get("ticket", "")
+    if not ticket:
         await ws.close(code=4401)
         return
-    uid = claims["sub"]
+    ticket_hash = hashlib.sha256(ticket.encode()).hexdigest()
+    ticket_doc = await db.ws_tickets.find_one_and_delete({
+        "ticket_hash": ticket_hash,
+        "expires_at": {"$gt": datetime.now(timezone.utc)},
+    }, {"_id": 0})
+    if not ticket_doc:
+        await ws.close(code=4401)
+        return
+    uid = ticket_doc["user_id"]
     profile = await db.users.find_one({"user_id": uid}, {"_id": 0, "disabled": 1})
     if profile and profile.get("disabled"):
         await ws.close(code=4403)

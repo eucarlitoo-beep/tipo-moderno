@@ -21,11 +21,17 @@ from lib.db import client, ensure_indexes
 async def lifespan(app: FastAPI):
     app.state.index_task = asyncio.create_task(ensure_indexes())  # background: a big index build must not block boot
     from lib.reminders import reminder_loop
+    from lib.permissions import dynamic_admin_sync_loop
+    from lib.realtime import hub
 
     app.state.reminder_task = asyncio.create_task(reminder_loop())
+    app.state.admin_role_sync_task = asyncio.create_task(dynamic_admin_sync_loop())
+    await hub.start()
     yield
     app.state.reminder_task.cancel()
-    await asyncio.gather(app.state.reminder_task, return_exceptions=True)
+    app.state.admin_role_sync_task.cancel()
+    await asyncio.gather(app.state.reminder_task, app.state.admin_role_sync_task, return_exceptions=True)
+    await hub.stop()
     client.close()
 
 

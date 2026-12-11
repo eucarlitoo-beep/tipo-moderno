@@ -1,6 +1,6 @@
 """Pydantic models for the chat workspace. Mirror: frontend/src/lib/types.ts."""
 
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -28,10 +28,15 @@ class AdminUserOut(BaseModel):
     email: str = ""
     is_admin: bool = False
     disabled: bool = False
+    role_managed: bool = True
 
 
 class AdminUserAccessUpdate(BaseModel):
     disabled: bool
+
+
+class AdminUserRoleUpdate(BaseModel):
+    role: Literal["admin", "member"]
 
 
 class SyncIn(BaseModel):

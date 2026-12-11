@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Mic, MicOff, PhoneOff, Video, VideoOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { getAuthToken } from "@/lib/api";
+import { apiPost, apiGet } from "@/lib/api";
 import type { ChannelOut } from "@/lib/types";
 
 type Signal = { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit };
@@ -21,11 +21,12 @@ export function CallDialog({ channel, video, open, onOpenChange }: { channel: Ch
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    let iceServers: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
     const send = (payload: object) => { if (socketRef.current?.readyState === WebSocket.OPEN) socketRef.current.send(JSON.stringify(payload)); };
     const newPeer = (target: string) => {
       const existing = peers.current.get(target);
       if (existing) return existing;
-      const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+      const pc = new RTCPeerConnection({ iceServers });
       peers.current.set(target, pc);
       localStream.current?.getTracks().forEach((track) => pc.addTrack(track, localStream.current!));
       pc.onicecandidate = (event) => { if (event.candidate) send({ type: "call.signal", channel_id: channel.id, target_user_id: target, signal: { candidate: event.candidate.toJSON() } }); };
@@ -35,14 +36,15 @@ export function CallDialog({ channel, video, open, onOpenChange }: { channel: Ch
     };
     const begin = async () => {
       try {
+        const config = await apiGet<{ ice_servers: RTCIceServer[] }>("/calls/ice-servers");
+        if (config.ice_servers?.length) iceServers = config.ice_servers;
+        const { ticket } = await apiPost<{ ticket: string }>("/ws-ticket");
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: video ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false });
         if (cancelled) { stream.getTracks().forEach((track) => track.stop()); return; }
         localStream.current = stream;
         if (localVideo.current) localVideo.current.srcObject = stream;
-        const token = await getAuthToken();
-        if (!token) throw new Error("Sessão não encontrada. Entre novamente no workspace.");
         const proto = location.protocol === "https:" ? "wss" : "ws";
-        const socket = new WebSocket(`${proto}://${location.host}/api/ws?token=${encodeURIComponent(token)}`);
+        const socket = new WebSocket(`${proto}://${location.host}/api/ws?ticket=${encodeURIComponent(ticket)}`);
         socketRef.current = socket;
         socket.onopen = () => { if (!cancelled) { setConnected(true); send({ type: "call.join", channel_id: channel.id, media: video ? "video" : "audio" }); } };
         socket.onmessage = async (event) => {

@@ -32,12 +32,14 @@ Copie `backend/.env.example` para `backend/.env` e substitua pelos valores reais
 - GIPHY_API_KEY: chave opcional para busca de GIFs.
 - APP_TZ: fuso horário padrão, opcional.
 - ADMIN_USER_IDS: IDs de usuário do Clerk separados por vírgula com papel de administrador do workspace.
+- REDIS_URL: opcional; habilita fan-out WebSocket entre workers, estado de chamadas e limite de requisições compartilhado. Sem Redis, execute um worker.
+- TURN_URLS, TURN_USERNAME e TURN_CREDENTIAL: opcionais; dados do serviço TURN para chamadas em redes restritivas.
 - GITHUB_WEBHOOK_SECRET e GITHUB_WEBHOOK_CHANNEL: webhook opcional do GitHub para avisar sobre PRs.
 - GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI, GOOGLE_TOKEN_ENCRYPTION_KEY e FRONTEND_URL: OAuth opcional para Drive e Agenda.
 
 `CORS_ORIGINS` deve conter apenas as origens reais do frontend, separadas por vírgula (por exemplo, `http://localhost:3000,https://app.exemplo.com`). Em produção (`pk_live_`), essa variável é obrigatória; o backend rejeita origens curinga. Tokens de sessão são verificados contra o emissor derivado da Publishable Key do Clerk e, quando contêm `azp`, contra essa lista de origens. Configure `CLERK_JWT_ISSUER` somente se precisar sobrescrever o emissor.
 
-Defina o seu ID Clerk em `ADMIN_USER_IDS` no `backend/.env` e também nas variáveis do ambiente de produção. Sem configuração, ninguém recebe privilégios administrativos (fail-closed). O ID é exibido no Clerk Dashboard em Users; ele não é o e-mail. Administradores podem criar canais, fixar mensagens, gerenciar chamados/categorias, ver estatísticas e chamados de todos e acessar canais privados e DMs. Usuários comuns podem colaborar, mas só veem conversas privadas das quais participam e chamados que abriram ou foram atribuídos.
+Defina o seu ID Clerk em `ADMIN_USER_IDS` no `backend/.env` e também nas variáveis do ambiente de produção. Sem configuração, ninguém recebe privilégios administrativos (fail-closed). O ID é exibido no Clerk Dashboard em Users; ele não é o e-mail. Administradores podem criar canais, fixar mensagens, gerenciar chamados/categorias, ver estatísticas e chamados de todos, acessar canais privados e DMs e gerenciar papéis pela interface. Administradores definidos em `ADMIN_USER_IDS` não podem ser rebaixados pela interface. Usuários comuns podem colaborar, mas só veem conversas privadas das quais participam e chamados que abriram ou foram atribuídos.
 
 ## Executar em desenvolvimento
 
@@ -79,15 +81,14 @@ O workflow em `.github/workflows/ci.yml` executa testes unitários de permissõe
 - Chamadas de áudio/vídeo, emoji no nome e tipografia por usuário.
 - Autenticação Clerk em português, leitura de notícias em voz alta e notícias salvas para depois.
 - Envio da imagem do versículo ao canal, anexos e comentários em chamados e notificações do navegador.
-- Administração para suspender/restaurar membros com trilha de auditoria, canvas por canal e paginação de mensagens e threads.
+- Administração para gerenciar papéis, suspender/restaurar membros com trilha de auditoria, canvas por canal e paginação de mensagens e threads.
+- Tickets WebSocket de uso único e curta duração, com TURN configurável para chamadas.
 
 ## Próximas melhorias
 
-- Permitir promover/rebaixar administradores pela interface; por enquanto, o papel administrativo continua protegido por `ADMIN_USER_IDS`.
-- Testes de integração para rotas e testes E2E dos fluxos principais.
-- Adicionar serviço TURN para chamadas em redes restritivas e notificações offline via push service.
-- Substituir o hub WebSocket em memória por um mecanismo compartilhado para múltiplos workers.
-- Usar credencial curta de uso único na conexão WebSocket e aplicar limite de requisições compartilhado entre instâncias.
+- Ampliar os testes de integração com banco isolado e os fluxos E2E além da tela pública.
+- Configurar TURN no ambiente de produção e adicionar notificações offline via push service.
+- Configurar Redis em produção para habilitar fan-out WebSocket e limite compartilhado entre workers; sem Redis, mantenha uma única instância/worker.
 - Rotacionar credenciais da conta de teste que aparecem no histórico público do Git.
 
 ## Segurança operacional

@@ -8,6 +8,7 @@ from fastapi import Depends, HTTPException
 
 from clerk_auth import require_user
 from lib.db import db
+from lib.rate_limit import enforce_user_limit
 
 COLORS = ["#00E5FF", "#38BDF8", "#34D399", "#FBBF24", "#F472B6", "#A78BFA", "#FB923C", "#22D3EE"]
 
@@ -27,6 +28,7 @@ async def unique_handle(name: str, uid: str) -> str:
 
 async def current_user(user: dict = Depends(require_user)) -> dict:
     uid = user["user_id"]
+    await enforce_user_limit(uid)
     doc = await db.users.find_one({"user_id": uid}, {"_id": 0})
     if doc:
         if doc.get("disabled", False):

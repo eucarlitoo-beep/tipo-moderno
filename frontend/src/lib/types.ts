@@ -23,6 +23,7 @@ export interface AdminUserOut {
   email: string;
   is_admin: boolean;
   disabled: boolean;
+  role_managed: boolean;
 }
 
 export interface SyncIn {

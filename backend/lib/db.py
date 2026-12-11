@@ -64,6 +64,10 @@ INDEXES: dict[str, list[IndexModel]] = {
         IndexModel([("state", ASCENDING)], name="oauth_state", unique=True),
         IndexModel([("expires_at", ASCENDING)], name="oauth_state_expiry", expireAfterSeconds=0),
     ],
+    "ws_tickets": [
+        IndexModel([("ticket_hash", ASCENDING)], name="ws_ticket_hash", unique=True),
+        IndexModel([("expires_at", ASCENDING)], name="ws_ticket_expiry", expireAfterSeconds=0),
+    ],
 }
 
 
