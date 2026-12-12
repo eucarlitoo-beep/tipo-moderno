@@ -19,7 +19,8 @@ from lib.db import client, ensure_indexes
 # Startup runs before the yield, shutdown after it. Add your own setup/teardown here.
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.index_task = asyncio.create_task(ensure_indexes())  # background: a big index build must not block boot
+    await client.admin.command("ping")
+    await ensure_indexes()
     from lib.reminders import reminder_loop
     from lib.permissions import dynamic_admin_sync_loop
     from lib.realtime import hub

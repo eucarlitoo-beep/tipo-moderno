@@ -16,7 +16,7 @@ from lib.realtime import broadcast_channel, hub
 from lib.uploads import read_limited_upload, safe_content_type
 from routers.gifs import is_giphy_url
 from models.chat import (
-    AdminUserAccessUpdate, AdminUserOut, AdminUserRoleUpdate, CanvasUpdate, ChannelCreate, ChannelOut, ChannelUpdate, DMCreate, FileMeta, MessageCreate, MessageEdit, ProfilePreferencesIn,
+    AdminUserAccessUpdate, AdminUserOut, AdminUserRoleUpdate, CanvasUpdate, ChannelCreate, ChannelOut, ChannelUpdate, DMCreate, FileMeta, MessageCreate, MessageEdit, PresenceStatusIn, ProfilePreferencesIn,
     MessageOut, ReactionIn, SearchOut, StatusIn, SyncIn, ThreadOut, UserOut,
 )
 
@@ -26,11 +26,11 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
 
-def user_out(doc: dict) -> UserOut:
+def user_out(doc: dict, online_ids: set[str] | None = None) -> UserOut:
     return UserOut(**{
         **doc,
         "is_admin": is_admin(doc["user_id"]),
-        "online": hub.is_online(doc["user_id"]) or bool(doc.get("always_online")),
+        "online": doc["user_id"] in (online_ids or set()) or bool(doc.get("always_online")),
     })
 
 
@@ -71,7 +71,7 @@ async def emit_message(ch: dict, event: str, msg: dict) -> None:
 # ---------------------------------------------------------------- me / users
 @router.get("/me", response_model=UserOut)
 async def get_me(me: dict = Depends(current_user)):
-    return user_out(me)
+    return user_out(me, await hub.all_online_ids())
 
 
 @router.post("/me/sync", response_model=UserOut)
@@ -81,10 +81,11 @@ async def sync_me(body: SyncIn, me: dict = Depends(current_user)):
         update["handle"] = await unique_handle(update["name"], me["user_id"])
     await db.users.update_one({"user_id": me["user_id"]}, {"$set": update})
     doc = {**me, **update}
-    public_user = user_out(doc).model_dump()
+    online_ids = await hub.all_online_ids()
+    public_user = user_out(doc, online_ids).model_dump()
     public_user["email"] = ""
     await hub.send({"type": "user.updated", "user": public_user})
-    return user_out(doc)
+    return user_out(doc, online_ids)
 
 
 @router.patch("/me/preferences", response_model=UserOut)
@@ -92,10 +93,11 @@ async def update_profile_preferences(body: ProfilePreferencesIn, me: dict = Depe
     update = {"name_emoji": body.name_emoji.strip()}
     await db.users.update_one({"user_id": me["user_id"]}, {"$set": update})
     doc = {**me, **update}
-    public_user = user_out(doc).model_dump()
+    online_ids = await hub.all_online_ids()
+    public_user = user_out(doc, online_ids).model_dump()
     public_user["email"] = ""
     await hub.send({"type": "user.updated", "user": public_user})
-    return user_out(doc)
+    return user_out(doc, online_ids)
 
 
 @router.patch("/me/status", response_model=UserOut)
@@ -103,10 +105,23 @@ async def set_status(body: StatusIn, me: dict = Depends(current_user)):
     update = body.model_dump()
     await db.users.update_one({"user_id": me["user_id"]}, {"$set": update})
     doc = {**me, **update}
-    public_user = user_out(doc).model_dump()
+    online_ids = await hub.all_online_ids()
+    public_user = user_out(doc, online_ids).model_dump()
     public_user["email"] = ""
     await hub.send({"type": "user.updated", "user": public_user})
-    return user_out(doc)
+    return user_out(doc, online_ids)
+
+
+@router.patch("/me/presence", response_model=UserOut)
+async def set_presence(body: PresenceStatusIn, me: dict = Depends(current_user)):
+    update = body.model_dump()
+    await db.users.update_one({"user_id": me["user_id"]}, {"$set": update})
+    doc = {**me, **update}
+    online_ids = await hub.all_online_ids()
+    public_user = user_out(doc, online_ids).model_dump()
+    public_user["email"] = ""
+    await hub.send({"type": "user.updated", "user": public_user})
+    return user_out(doc, online_ids)
 
 
 @router.get("/users", response_model=List[UserOut])
@@ -114,7 +129,8 @@ async def list_users(me: dict = Depends(current_user)):
     docs = await db.users.find({}, {"_id": 0}).sort("name", 1).to_list(1000)
     if not is_admin(me["user_id"]):
         docs = [{**doc, "email": doc.get("email", "") if doc["user_id"] == me["user_id"] else ""} for doc in docs if not doc.get("disabled")]
-    return [user_out(d) for d in docs]
+    online_ids = await hub.all_online_ids()
+    return [user_out(d, online_ids) for d in docs]
 
 
 @router.get("/admin/users", response_model=List[AdminUserOut])

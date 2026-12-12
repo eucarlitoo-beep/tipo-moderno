@@ -13,6 +13,7 @@ from typing import List, Optional
 
 import json
 import os
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 from emergentintegrations.llm.chat import LlmChat, UserMessage
@@ -67,6 +68,12 @@ FEEDS = [
     ("EdSurge", "https://www.edsurge.com/articles_rss", "mundo", "en", {"escolas": None, "educacao": None}),
 ]
 MAX_PER_FOREIGN_FEED = 15  # keeps the translation bill bounded
+MAX_ARTICLE_BYTES = 2 * 1024 * 1024
+ARTICLE_HOSTS = (
+    "globo.com", "tecnoblog.net", "olhardigital.com.br", "canaltech.com.br", "folha.uol.com.br",
+    "bbc.com", "bbc.co.uk", "dw.com", "rfi.fr", "porvir.org", "agenciabrasil.ebc.com.br",
+    "jornal.usp.br", "theguardian.com", "edsurge.com",
+)
 
 NS = {
     "media": "http://search.yahoo.com/mrss/",
@@ -342,14 +349,46 @@ async def remove_saved_news(news_id: str, me: dict = Depends(current_user)):
     return {"ok": True}
 
 
+def _safe_article_url(url: str) -> str:
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    allowed = parsed.scheme == "https" and parsed.port in (None, 443) and not parsed.username and not parsed.password and any(
+        host == root or host.endswith("." + root) for root in ARTICLE_HOSTS
+    )
+    if not allowed:
+        raise ValueError("Domínio de notícia não permitido")
+    return url
+
+
 async def _extract(url: str) -> str:
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
                "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8"}
-    async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=5.0), follow_redirects=True, headers=headers) as client:
-        r = await client.get(url)
-        r.raise_for_status()
+    async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=5.0), follow_redirects=False, headers=headers) as client:
+        current = url
+        page = ""
+        for _ in range(4):
+            current = _safe_article_url(current)
+            async with client.stream("GET", current) as r:
+                if r.is_redirect:
+                    location = r.headers.get("location")
+                    if not location:
+                        raise ValueError("Redirecionamento sem destino")
+                    current = urljoin(str(r.url), location)
+                    continue
+                if 300 <= r.status_code < 400:
+                    raise ValueError("Redirecionamento não suportado")
+                r.raise_for_status()
+                content = bytearray()
+                async for chunk in r.aiter_bytes():
+                    content.extend(chunk)
+                    if len(content) > MAX_ARTICLE_BYTES:
+                        raise ValueError("Artigo excede o limite de leitura")
+                page = bytes(content).decode(r.encoding or "utf-8", errors="replace")
+            break
+        else:
+            raise ValueError("Redirecionamentos demais ao abrir notícia")
     return await asyncio.to_thread(
-        trafilatura.extract, r.text, output_format="markdown", include_comments=False, include_tables=False,
+        trafilatura.extract, page, output_format="markdown", include_comments=False, include_tables=False,
         include_images=False, include_links=False, favor_precision=True) or ""
 
 

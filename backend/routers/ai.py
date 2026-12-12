@@ -5,12 +5,13 @@ import os
 import uuid
 from typing import List
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from emergentintegrations.llm.chat import LlmChat, StreamDone, TextDelta, UserMessage
 
 from lib.auth import current_user
 from lib.db import db
+from lib.rate_limit import enforce_user_limit
 from models.chat import AIMessage, AIStreamIn
 from routers.chat import get_channel_for, now_iso
 
@@ -22,6 +23,7 @@ SYSTEM = (
     "(títulos curtos, listas com '-', **negrito** para pontos-chave). "
     "Baseie-se apenas na conversa fornecida; se algo não estiver nela, diga isso claramente."
 )
+MAX_AI_CONTEXT_CHARS = 40_000
 
 
 async def build_context(channel: dict, parent_id: str | None) -> str:
@@ -42,11 +44,15 @@ async def build_context(channel: dict, parent_id: str | None) -> str:
         thread = f" ({m['reply_count']} respostas na thread)" if m.get("reply_count") else ""
         lines.append(f"[{m['created_at'][:16].replace('T', ' ')}] {names.get(m['user_id'], 'Alguém')}: {m['text']}{files}{thread}")
     title = "mensagem direta" if channel.get("is_dm") else f"#{channel['name']}"
-    return f"Conversa ({scope} em {title}):\n" + ("\n".join(lines) or "(sem mensagens)")
+    context = f"Conversa ({scope} em {title}):\n" + ("\n".join(lines) or "(sem mensagens)")
+    if len(context) > MAX_AI_CONTEXT_CHARS:
+        context = "[Trecho antigo da conversa omitido]\n" + context[-MAX_AI_CONTEXT_CHARS:]
+    return context
 
 
 @router.get("/ai/history", response_model=List[AIMessage])
 async def ai_history(channel_id: str, me: dict = Depends(current_user)):
+    await get_channel_for(channel_id, me["user_id"])
     docs = await db.ai_messages.find({"user_id": me["user_id"], "channel_id": channel_id}, {"_id": 0}) \
         .sort("created_at", 1).to_list(100)
     return [AIMessage(**d) for d in docs]
@@ -54,6 +60,7 @@ async def ai_history(channel_id: str, me: dict = Depends(current_user)):
 
 @router.delete("/ai/history")
 async def clear_ai_history(channel_id: str, me: dict = Depends(current_user)):
+    await get_channel_for(channel_id, me["user_id"])
     await db.ai_messages.delete_many({"user_id": me["user_id"], "channel_id": channel_id})
     return {"ok": True}
 
@@ -61,13 +68,18 @@ async def clear_ai_history(channel_id: str, me: dict = Depends(current_user)):
 @router.post("/ai/stream")
 async def ai_stream(body: AIStreamIn, me: dict = Depends(current_user)):
     channel = await get_channel_for(body.channel_id, me["user_id"])
+    await enforce_user_limit(me["user_id"], limit=6, window_seconds=60, scope="ai-minute")
+    await enforce_user_limit(me["user_id"], limit=40, window_seconds=3600, scope="ai-hour")
+    api_key = os.getenv("EMERGENT_LLM_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(status_code=503, detail="Assistente de IA ainda não foi configurado")
     context = await build_context(channel, body.parent_id)
     await db.ai_messages.insert_one({
         "id": str(uuid.uuid4()), "user_id": me["user_id"], "channel_id": body.channel_id,
         "role": "user", "text": body.prompt, "created_at": now_iso(),
     })
     chat = LlmChat(
-        api_key=os.environ["EMERGENT_LLM_KEY"],
+        api_key=api_key,
         session_id=f"nexus-{me['user_id']}-{uuid.uuid4().hex[:8]}",
         system_message=SYSTEM,
     ).with_model("anthropic", "claude-sonnet-4-6")

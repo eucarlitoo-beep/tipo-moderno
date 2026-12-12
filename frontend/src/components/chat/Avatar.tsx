@@ -10,7 +10,7 @@ export function initials(name: string) {
 
 export function displayName(user?: Pick<UserOut, "name" | "name_emoji"> | null) {
   if (!user) return "Desconhecido";
-  return user.name_emoji ? `${user.name_emoji} ${user.name}` : user.name;
+  return user.name_emoji ? `${user.name} ${user.name_emoji}` : user.name;
 }
 
 export function UserAvatar({ user, size = "md", presence = false, className }: { user?: UserOut; size?: keyof typeof SIZES; presence?: boolean; className?: string }) {
@@ -27,15 +27,18 @@ export function UserAvatar({ user, size = "md", presence = false, className }: {
           {user?.bot ? <Bot className="size-1/2" /> : initials(user?.name ?? "?")}
         </span>
       )}
-      {presence && (
+      {presence && user?.online && (
         <span
           className={cn(
             "absolute -right-0.5 -bottom-0.5 rounded-full border-2 border-sidebar",
             size === "xs" ? "size-2" : "size-2.5",
-            user?.online ? "bg-emerald-400 shadow-[0_0_8px_#34D399]" : "bg-slate-500",
+            user.presence_status === "away" ? "bg-amber-400 shadow-[0_0_8px_#FBBF24]" : "bg-emerald-400 shadow-[0_0_8px_#34D399]",
           )}
           data-testid={`presence-${user?.user_id ?? "unknown"}`}
-          data-online={user?.online ? "true" : "false"}
+          data-online="true"
+          data-presence-status={user.presence_status}
+          aria-label={user.presence_status === "away" ? "Ausente" : "Ativo"}
+          title={user.presence_status === "away" ? "Ausente" : "Ativo"}
         />
       )}
     </span>

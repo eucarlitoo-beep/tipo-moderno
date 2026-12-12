@@ -190,7 +190,7 @@ function AIPanel({ channel, parentId, preset, onClose }: { channel: ChannelOut; 
       <div ref={scroller} className="scroll-thin min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
         <div className="relative overflow-hidden rounded-2xl border border-primary/25 bg-primary/5 p-4">
           <div className="pointer-events-none absolute -top-10 -right-10 size-32 rounded-full bg-primary/20 blur-3xl" />
-          <p className="flex items-center gap-2 font-heading font-semibold"><Bot className="size-4 text-primary" /> Olá, {me.name_emoji && `${me.name_emoji} `}{me.name.split(" ")[0]}!</p>
+          <p className="flex items-center gap-2 font-heading font-semibold"><Bot className="size-4 text-primary" /> Olá, {me.name.split(" ")[0]}{me.name_emoji && ` ${me.name_emoji}`}!</p>
           <p className="mt-1 text-sm text-muted-foreground">Pergunte qualquer coisa sobre {label}. Eu leio a conversa e respondo em segundos.</p>
           <div className="mt-3 flex flex-wrap gap-1.5">
             {PRESETS.map((p) => (

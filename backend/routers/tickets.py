@@ -7,6 +7,7 @@ from typing import List, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pymongo.errors import DuplicateKeyError
 from pymongo import ReturnDocument
 
 from lib.auth import current_user
@@ -160,7 +161,16 @@ async def create_ticket_from_message(message_id: str = Query(min_length=1), me: 
         "requester_id": me["user_id"], "assignee_id": None, "source_message_id": message_id,
         "created_at": ts, "updated_at": ts, "resolved_at": None,
     }
-    await db.tickets.insert_one(dict(doc))
+    try:
+        await db.tickets.insert_one(dict(doc))
+    except DuplicateKeyError:
+        # The unique partial index makes concurrent requests for one source message idempotent.
+        existing_ticket = await db.tickets.find_one({"source_message_id": message_id}, {"_id": 0})
+        if not existing_ticket:
+            raise
+        if existing_ticket.get("requester_id") != me["user_id"] and not is_admin(me["user_id"]):
+            raise HTTPException(status_code=409, detail="Esta mensagem já gerou um chamado")
+        return TicketOut(**existing_ticket)
     await _ticket_event(doc["id"], me["user_id"], "created", "Chamado criado a partir de uma mensagem")
     from routers.productivity import create_activity
     for admin_id in configured_admin_ids() - {me["user_id"]}:
@@ -252,35 +262,47 @@ async def ticket_stats(
 
     lo = datetime.combine(start_d, time.min, zone).astimezone(timezone.utc).isoformat()
     hi = datetime.combine(end_d + timedelta(days=1), time.min, zone).astimezone(timezone.utc).isoformat()
-    created = await db.tickets.find({"created_at": {"$gte": lo, "$lt": hi}}, {"_id": 0}).to_list(20000)
-    resolved = await db.tickets.find({"resolved_at": {"$gte": lo, "$lt": hi}}, {"_id": 0, "resolved_at": 1}).to_list(20000)
+    def day_group(field: str) -> dict:
+        return {"$dateToString": {
+            "format": "%Y-%m-%d",
+            "date": {"$dateFromString": {"dateString": f"${field}"}},
+            "timezone": zone.key,
+        }}
 
-    def local_day(iso: str) -> str:
-        return datetime.fromisoformat(iso).astimezone(zone).strftime("%Y-%m-%d")
+    created_result = (await db.tickets.aggregate([
+        {"$match": {"created_at": {"$gte": lo, "$lt": hi}}},
+        {"$facet": {
+            "days": [{"$group": {"_id": day_group("created_at"), "count": {"$sum": 1}}}],
+            "priority": [{"$group": {"_id": "$priority", "count": {"$sum": 1}}}],
+            "category": [{"$group": {"_id": "$category_id", "count": {"$sum": 1}}}],
+        }},
+    ]).to_list(1))[0]
+    resolved_days = await db.tickets.aggregate([
+        {"$match": {"resolved_at": {"$gte": lo, "$lt": hi}}},
+        {"$group": {"_id": day_group("resolved_at"), "count": {"$sum": 1}}},
+    ]).to_list(367)
 
     days = [(start_d + timedelta(days=i)).isoformat() for i in range((end_d - start_d).days + 1)]
     opened_by_day = {d: 0 for d in days}
     resolved_by_day = {d: 0 for d in days}
-    for t in created:
-        opened_by_day[local_day(t["created_at"])] = opened_by_day.get(local_day(t["created_at"]), 0) + 1
-    for t in resolved:
-        k = local_day(t["resolved_at"])
-        resolved_by_day[k] = resolved_by_day.get(k, 0) + 1
+    for row in created_result["days"]:
+        opened_by_day[row["_id"]] = row["count"]
+    for row in resolved_days:
+        resolved_by_day[row["_id"]] = row["count"]
 
-    pr_counts = {k: 0 for k, _, _ in PRIORITIES}
-    cat_counts: dict[str, int] = {}
-    for t in created:
-        pr_counts[t["priority"]] = pr_counts.get(t["priority"], 0) + 1
-        cat_counts[t["category_id"]] = cat_counts.get(t["category_id"], 0) + 1
+    pr_counts = {row["_id"]: row["count"] for row in created_result["priority"]}
+    cat_counts = {row["_id"]: row["count"] for row in created_result["category"]}
+    total_created = sum(row["count"] for row in created_result["days"])
+    total_resolved = sum(row["count"] for row in resolved_days)
     cats = await _categories()
 
     return TicketStats(
-        start=start_d.isoformat(), end=end_d.isoformat(), total=len(created),
+        start=start_d.isoformat(), end=end_d.isoformat(), total=total_created,
         open_now=await db.tickets.count_documents({"status": "aberto"}),
         in_progress_now=await db.tickets.count_documents({"status": "em_atendimento"}),
-        resolved_in_period=len(resolved),
+        resolved_in_period=total_resolved,
         period=[PeriodPoint(date=d, abertos=opened_by_day[d], resolvidos=resolved_by_day[d]) for d in days],
-        priority=[CountItem(key=k, label=label, count=pr_counts[k], color=color) for k, label, color in PRIORITIES],
+        priority=[CountItem(key=k, label=label, count=pr_counts.get(k, 0), color=color) for k, label, color in PRIORITIES],
         category=sorted(
             [CountItem(key=c["id"], label=c["name"], count=cat_counts.get(c["id"], 0), color=c["color"]) for c in cats],
             key=lambda x: -x.count,

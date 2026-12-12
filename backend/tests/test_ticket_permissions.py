@@ -49,7 +49,7 @@ async def test_rate_limit_rejects_requests_over_limit(monkeypatch):
 
 def test_push_subscription_requires_https_and_encryption_keys():
     valid = {
-        "endpoint": "https://push.example.com/subscription/1",
+        "endpoint": "https://fcm.googleapis.com/fcm/send/subscription-1",
         "keys": {"p256dh": "public-key", "auth": "auth-secret"},
     }
     assert PushSubscriptionIn.model_validate(valid).endpoint.scheme == "https"

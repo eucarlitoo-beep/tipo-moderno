@@ -63,7 +63,7 @@ async def ws_endpoint(ws: WebSocket):
     await ws.accept()
     if await hub.connect(uid, ws):
         await hub.send({"type": "presence", "user_id": uid, "online": True}, exclude=uid)
-    await ws.send_text(json.dumps({"type": "hello", "online": sorted(hub.online_ids())}))
+    await ws.send_text(json.dumps({"type": "hello", "online": sorted(await hub.all_online_ids())}))
     call_rooms: set[str] = set()
     try:
         while True:
@@ -110,5 +110,5 @@ async def ws_endpoint(ws: WebSocket):
     finally:
         for channel_id in call_rooms:
             await hub.leave_call(uid, channel_id)
-        if hub.disconnect(uid, ws):
+        if await hub.disconnect(uid, ws):
             await hub.send({"type": "presence", "user_id": uid, "online": False})

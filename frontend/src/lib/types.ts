@@ -12,6 +12,7 @@ export interface UserOut {
   title: string;
   status_text: string;
   status_emoji: string;
+  presence_status: "active" | "away";
   bot: boolean;
   online: boolean;
 }
@@ -34,6 +35,10 @@ export interface SyncIn {
 
 export interface ProfilePreferencesIn {
   name_emoji: string;
+}
+
+export interface PresenceStatusIn {
+  presence_status: "active" | "away";
 }
 
 export interface StatusIn {

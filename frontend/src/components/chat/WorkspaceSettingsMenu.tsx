@@ -57,13 +57,13 @@ export function WorkspaceSettingsMenu({ messageFilter, onMessageFilterChange }: 
       <PopoverContent align="end" className="max-h-[min(80vh,620px)] w-[min(360px,calc(100vw-1.5rem))] overflow-y-auto p-3">
         <div className="border-b border-border px-1 pb-3">
           <p className="text-sm font-semibold">Configurações</p>
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">{me.name_emoji && `${me.name_emoji} `}{me.name}</p>
+          <p className="mt-0.5 truncate text-xs text-muted-foreground">{me.name}{me.name_emoji && ` ${me.name_emoji}`}</p>
         </div>
 
         <section className="space-y-1 border-b border-border py-3">
           <p className="px-1 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Perfil e aparência</p>
           <button type="button" onClick={() => { setOpen(false); setProfileOpen(true); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-muted" data-testid="settings-profile-btn">
-            <UserRound className="size-4 text-primary" /> <span className="flex-1">Nome, emoji e tipografia</span>
+            <UserRound className="size-4 text-primary" /> <span className="flex-1">Nome e emoji</span>
           </button>
           <button type="button" onClick={() => setTheme(resolvedTheme === "light" ? "dark" : "light")} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-muted" data-testid="settings-theme-btn">
             {resolvedTheme === "light" ? <Moon className="size-4 text-primary" /> : <Sun className="size-4 text-primary" />}

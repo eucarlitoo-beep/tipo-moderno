@@ -17,6 +17,7 @@ class UserOut(BaseModel):
     title: str = ""
     status_text: str = ""
     status_emoji: str = ""
+    presence_status: Literal["active", "away"] = "active"
     bot: bool = False
     online: bool = False
 
@@ -47,6 +48,10 @@ class SyncIn(BaseModel):
 
 class ProfilePreferencesIn(BaseModel):
     name_emoji: str = Field(default="", max_length=8)
+
+
+class PresenceStatusIn(BaseModel):
+    presence_status: Literal["active", "away"] = "active"
 
 
 class StatusIn(BaseModel):

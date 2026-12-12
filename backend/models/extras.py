@@ -69,6 +69,15 @@ class PushSubscriptionIn(BaseModel):
     def validate_subscription(self):
         if self.endpoint.scheme != "https":
             raise ValueError("O endpoint de push precisa usar HTTPS")
+        host = (self.endpoint.host or "").lower().rstrip(".")
+        allowed = (
+            host in {"fcm.googleapis.com", "web.push.apple.com"}
+            or host in {"push.services.mozilla.com"}
+            or host.endswith(".push.services.mozilla.com")
+            or host.endswith(".notify.windows.com")
+        )
+        if not allowed:
+            raise ValueError("Provedor de notificações push não suportado")
         if not self.keys.get("p256dh") or not self.keys.get("auth"):
             raise ValueError("Chaves de push inválidas")
         return self

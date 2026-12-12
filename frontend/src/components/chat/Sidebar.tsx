@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useClerk } from "@clerk/react";
 import { AnimatePresence, motion } from "motion/react";
 import { AtSign, Bell, BellOff, Bookmark, ChevronDown, FileText, Hash, Home, LifeBuoy, Link2, ListTodo, Lock, LogOut, MessagesSquare, Newspaper, Plus, Search, Settings2, Shield, Smile, Sparkles } from "lucide-react";
@@ -9,9 +9,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { LogoMark } from "@/components/brand/Brand";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useRealtime } from "@/lib/realtime";
-import { apiGet } from "@/lib/api";
+import { apiGet, apiPatch, errorMessage } from "@/lib/api";
 import { disablePushNotifications, enablePushNotifications, getPushSubscription } from "@/lib/push";
-import type { ActivityOut, ChannelOut } from "@/lib/types";
+import type { ActivityOut, ChannelOut, PresenceStatusIn, UserOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { displayName, UserAvatar } from "./Avatar";
 import { SettingsDialog } from "./SettingsDialog";
@@ -19,11 +19,21 @@ import { useWorkspace } from "./hooks";
 
 function UserMenu({ onStatus, compact }: { onStatus: () => void; compact?: boolean }) {
   const { me } = useWorkspace();
+  const qc = useQueryClient();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pushEnabled, setPushEnabled] = useState(false);
   const pushSupported = "serviceWorker" in navigator && "PushManager" in window;
   const { signOut } = useClerk();
   const { resolvedTheme, setTheme } = useTheme();
+  const presenceMutation = useMutation({
+    mutationFn: (presence_status: PresenceStatusIn["presence_status"]) => apiPatch<UserOut>("/me/presence", { presence_status } satisfies PresenceStatusIn),
+    onSuccess: (user) => {
+      qc.setQueryData(["me"], user);
+      qc.invalidateQueries({ queryKey: ["users"] });
+      toast.success(user.presence_status === "away" ? "Você está ausente" : "Você está ativo");
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  });
   useEffect(() => { if (pushSupported) void getPushSubscription().then((subscription) => setPushEnabled(!!subscription)).catch(() => setPushEnabled(false)); }, [pushSupported]);
   const togglePush = async () => {
     try {
@@ -55,6 +65,13 @@ function UserMenu({ onStatus, compact }: { onStatus: () => void; compact?: boole
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onStatus} data-testid="set-status-btn"><Smile className="size-4" /> Definir status</DropdownMenuItem>
+        <DropdownMenuLabel>Presença</DropdownMenuLabel>
+        <DropdownMenuItem onClick={() => presenceMutation.mutate("active")} disabled={presenceMutation.isPending} data-testid="presence-active-btn">
+          <span className="size-2 rounded-full bg-emerald-400" /> Ativo{me.presence_status === "active" ? " ✓" : ""}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => presenceMutation.mutate("away")} disabled={presenceMutation.isPending} data-testid="presence-away-btn">
+          <span className="size-2 rounded-full bg-amber-400" /> Ausente{me.presence_status === "away" ? " ✓" : ""}
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={() => setSettingsOpen(true)} data-testid="profile-settings-btn"><Settings2 className="size-4" /> Personalizar perfil</DropdownMenuItem>
         {pushSupported && <DropdownMenuItem onClick={() => void togglePush()} data-testid="toggle-push-notifications-btn">{pushEnabled ? <><BellOff className="size-4" /> Desativar push</> : <><Bell className="size-4" /> Ativar push em segundo plano</>}</DropdownMenuItem>}
         <DropdownMenuItem onClick={() => setTheme(resolvedTheme === "light" ? "dark" : "light")} data-testid="menu-theme-toggle"><Sparkles className="size-4" /> Tema {resolvedTheme === "light" ? "escuro" : "claro"}</DropdownMenuItem>

@@ -45,16 +45,16 @@ export function SettingsDialog({ open, onOpenChange, me }: { open: boolean; onOp
 
         <div className="space-y-5">
           <div className="space-y-2">
-            <Label htmlFor="name-emoji">Emoji ao lado do nome</Label>
+            <Label htmlFor="name-emoji">Emoji depois do nome</Label>
             <div className="flex gap-2">
               <EmojiPicker onPick={setNameEmoji} testid="profile-name-emoji-picker" trigger={<Button type="button" variant="outline" aria-label="Escolher emoji para o nome" title="Escolher emoji"><span className="text-lg">{nameEmoji.trim() || "😀"}</span><span className="hidden sm:inline">Escolher</span></Button>} />
               <Input id="name-emoji" value={nameEmoji} maxLength={8} onChange={(event) => setNameEmoji(event.target.value)} placeholder="✨" className="w-24 text-center text-lg" data-testid="profile-name-emoji-input" />
               <div className="flex min-w-0 flex-1 items-center rounded-xl border border-border bg-muted/40 px-3 text-sm" data-testid="profile-name-preview">
-                {nameEmoji.trim() && <span className="mr-2">{nameEmoji.trim()}</span>}{me.name}
+                {me.name}{nameEmoji.trim() && <span className="ml-2">{nameEmoji.trim()}</span>}
               </div>
               {nameEmoji && <Button type="button" variant="ghost" onClick={() => setNameEmoji("")} aria-label="Remover emoji">Limpar</Button>}
             </div>
-            <p className="text-xs text-muted-foreground">O emoji aparece junto ao seu nome para as outras pessoas do workspace.</p>
+            <p className="text-xs text-muted-foreground">O emoji aparece depois do seu nome para as outras pessoas do workspace.</p>
           </div>
 
         </div>

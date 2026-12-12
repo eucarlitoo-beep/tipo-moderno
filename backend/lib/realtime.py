@@ -1,10 +1,11 @@
-"""In-process WebSocket hub: presence + fan-out of chat events (single uvicorn worker)."""
+"""WebSocket hub with local connections and optional Redis-backed fan-out/presence."""
 
 import json
 import logging
 import os
 import secrets
 import asyncio
+import time
 from typing import Iterable, Optional
 
 from fastapi import WebSocket
@@ -20,6 +21,7 @@ class Hub:
         self.redis = None
         self.pubsub = None
         self.listener: asyncio.Task | None = None
+        self.presence_task: asyncio.Task | None = None
         self.worker_id = secrets.token_hex(8)
 
     async def start(self) -> None:
@@ -33,11 +35,16 @@ class Hub:
             self.pubsub = self.redis.pubsub()
             await self.pubsub.subscribe("nexus:realtime")
             self.listener = asyncio.create_task(self._listen())
+            self.presence_task = asyncio.create_task(self._presence_loop())
         except Exception:
             logger.exception("Redis indisponível; realtime ficará local a este worker")
             self.redis = self.pubsub = None
 
     async def stop(self) -> None:
+        if self.presence_task:
+            self.presence_task.cancel()
+            await asyncio.gather(self.presence_task, return_exceptions=True)
+            self.presence_task = None
         if self.listener:
             self.listener.cancel()
             await asyncio.gather(self.listener, return_exceptions=True)
@@ -132,21 +139,92 @@ class Hub:
     def online_ids(self) -> set[str]:
         return {uid for uid, socks in self.conns.items() if socks}
 
-    def is_online(self, uid: str) -> bool:
-        return bool(self.conns.get(uid))
+    async def all_online_ids(self) -> set[str]:
+        online = self.online_ids()
+        if not self.redis:
+            return online
+        now = time.time()
+        try:
+            await self._prune_presence(now, announce=True)
+            online.update(self._text(value) for value in await self.redis.smembers("nexus:online-users"))
+            return online
+        except Exception:
+            logger.exception("Falha ao consultar presença distribuída; usando conexões locais")
+            return online
+
+    async def is_online(self, uid: str) -> bool:
+        if self.conns.get(uid):
+            return True
+        if not self.redis:
+            return False
+        key = f"nexus:presence:{uid}"
+        now = time.time()
+        try:
+            await self.redis.zremrangebyscore(key, "-inf", now)
+            return bool(await self.redis.zcard(key))
+        except Exception:
+            logger.exception("Falha ao consultar presença de %s", uid)
+            return False
+
+    @staticmethod
+    def _text(value: str | bytes) -> str:
+        return value.decode() if isinstance(value, bytes) else value
+
+    async def _prune_presence(self, now: float, *, announce: bool) -> None:
+        for raw_uid in await self.redis.smembers("nexus:online-users"):
+            uid = self._text(raw_uid)
+            key = f"nexus:presence:{uid}"
+            script = "local k=KEYS[1]; local now=tonumber(ARGV[1]); redis.call('ZREMRANGEBYSCORE',k,'-inf',now); local n=redis.call('ZCARD',k); if n==0 then redis.call('DEL',k); return redis.call('SREM','nexus:online-users',ARGV[2]); end; return 0"
+            if int(await self.redis.eval(script, 1, key, now, uid)) == 1:
+                if announce:
+                    await self.send({"type": "presence", "user_id": uid, "online": False})
+
+    async def _presence_loop(self) -> None:
+        while True:
+            try:
+                now = time.time()
+                for uid in list(self.conns):
+                    key = f"nexus:presence:{uid}"
+                    await self.redis.zadd(key, {self.worker_id: now + 45})
+                    await self.redis.expire(key, 60)
+                    await self.redis.sadd("nexus:online-users", uid)
+                await self._prune_presence(now, announce=True)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Falha ao atualizar presença distribuída")
+            await asyncio.sleep(15)
 
     async def connect(self, uid: str, ws: WebSocket) -> bool:
         """Register a socket; returns True when the user just came online."""
         first = not self.conns.get(uid)
         self.conns.setdefault(uid, set()).add(ws)
+        if first and self.redis:
+            now = time.time()
+            key = f"nexus:presence:{uid}"
+            script = "local k=KEYS[1]; local now=tonumber(ARGV[1]); redis.call('ZREMRANGEBYSCORE',k,'-inf',now); local n=redis.call('ZCARD',k); redis.call('ZADD',k,now+45,ARGV[2]); redis.call('EXPIRE',k,60); redis.call('SADD','nexus:online-users',ARGV[3]); return n"
+            try:
+                was_online = int(await self.redis.eval(script, 1, key, now, self.worker_id, uid)) > 0
+                return not was_online
+            except Exception:
+                logger.exception("Falha ao registrar presença distribuída de %s", uid)
         return first
 
-    def disconnect(self, uid: str, ws: WebSocket) -> bool:
+    async def disconnect(self, uid: str, ws: WebSocket) -> bool:
         """Unregister a socket; returns True when the user just went offline."""
         socks = self.conns.get(uid, set())
         socks.discard(ws)
         if not socks:
             self.conns.pop(uid, None)
+            if self.redis:
+                key = f"nexus:presence:{uid}"
+                try:
+                    now = time.time()
+                    script = "local k=KEYS[1]; local now=tonumber(ARGV[1]); redis.call('ZREM',k,ARGV[2]); redis.call('ZREMRANGEBYSCORE',k,'-inf',now); if redis.call('ZCARD',k)>0 then return 0 end; redis.call('DEL',k); return redis.call('SREM','nexus:online-users',ARGV[3])"
+                    went_offline = int(await self.redis.eval(script, 1, key, now, self.worker_id, uid)) == 1
+                    return went_offline
+                except Exception:
+                    logger.exception("Falha ao remover presença distribuída de %s", uid)
             return True
         return False
 

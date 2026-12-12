@@ -56,6 +56,14 @@ INDEXES: dict[str, list[IndexModel]] = {
     "notification_preferences": [IndexModel([("user_id", ASCENDING), ("channel_id", ASCENDING)], name="notification_user_channel", unique=True)],
     "push_subscriptions": [IndexModel([("user_id", ASCENDING), ("endpoint", ASCENDING)], name="push_user_endpoint", unique=True)],
     "tickets": [
+        IndexModel([("id", ASCENDING)], name="ticket_id", unique=True),
+        IndexModel([("number", ASCENDING)], name="ticket_number", unique=True),
+        IndexModel(
+            [("source_message_id", ASCENDING)], name="ticket_source_message", unique=True,
+            partialFilterExpression={"source_message_id": {"$type": "string"}},
+        ),
+        IndexModel([("created_at", ASCENDING)], name="ticket_created_at"),
+        IndexModel([("resolved_at", ASCENDING)], name="ticket_resolved_at"),
         IndexModel([("requester_id", ASCENDING), ("created_at", DESCENDING)], name="ticket_requester_created"),
         IndexModel([("assignee_id", ASCENDING), ("created_at", DESCENDING)], name="ticket_assignee_created"),
     ],
@@ -73,9 +81,19 @@ INDEXES: dict[str, list[IndexModel]] = {
 
 
 async def ensure_indexes() -> None:
+    critical_errors = []
     for collection, models in INDEXES.items():
         for model in models:  # one at a time so a bad spec skips only itself
             try:
                 await db[collection].create_indexes([model])
-            except Exception as exc:  # never block boot on an index; the log line names what to fix
+            except Exception as exc:
                 logger.error("ensure_indexes(%s.%s): %s", collection, model.document["name"], exc)
+                if collection == "tickets" and model.document["name"] in {
+                    "ticket_id", "ticket_number", "ticket_source_message",
+                }:
+                    critical_errors.append(model.document["name"])
+    if critical_errors:
+        raise RuntimeError(
+            "Índices únicos de chamados não foram criados: " + ", ".join(critical_errors)
+            + ". Corrija duplicatas existentes antes de iniciar a API."
+        )
