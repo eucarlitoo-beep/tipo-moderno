@@ -11,7 +11,6 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { useRealtime } from "@/lib/realtime";
 import { apiGet } from "@/lib/api";
 import { disablePushNotifications, enablePushNotifications, getPushSubscription } from "@/lib/push";
-import { applyTypeface, getTypeface } from "@/lib/typography";
 import type { ActivityOut, ChannelOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { displayName, UserAvatar } from "./Avatar";
@@ -34,7 +33,6 @@ function UserMenu({ onStatus, compact }: { onStatus: () => void; compact?: boole
       toast.error(error instanceof Error ? error.message : "Não foi possível atualizar as notificações push.");
     }
   };
-  useEffect(() => applyTypeface(getTypeface(me.user_id)), [me.user_id]);
   return (
     <>
     <DropdownMenu>
