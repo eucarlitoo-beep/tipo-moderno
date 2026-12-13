@@ -69,7 +69,7 @@ function EmptyChart({ label }: { label: string }) {
   );
 }
 
-function Dashboard() {
+function Dashboard({ canManage }: { canManage: boolean }) {
   const [preset, setPreset] = useState("30");
   const [range, setRange] = useState<{ start: string; end: string } | null>(null);
   const tz = localTz();
@@ -133,7 +133,7 @@ function Dashboard() {
         ))}
       </div>
 
-      <Panel title="Chamados por período" subtitle={s ? `${fmtDay(s.start)} – ${fmtDay(s.end)} · abertos x resolvidos por dia` : "Carregando…"} testid="chart-period">
+      <Panel title={canManage ? "Chamados por período" : "Meus chamados por período"} subtitle={s ? `${fmtDay(s.start)} – ${fmtDay(s.end)} · abertos x resolvidos por dia` : "Carregando…"} testid="chart-period">
         <div className="h-72">
           {s && s.period.some((p) => p.abertos || p.resolvidos) ? (
             <ResponsiveContainer width="100%" height="100%">
@@ -441,7 +441,7 @@ function TicketList({ onNew, canManage }: { onNew: () => void; canManage: boolea
 export function TicketsView({ onOpenNav }: { onOpenNav: () => void }) {
   const { me } = useWorkspace();
   const canManage = me.is_admin;
-  const [tab, setTab] = useState<"painel" | "lista">(canManage ? "painel" : "lista");
+  const [tab, setTab] = useState<"painel" | "lista">("painel");
   const [newOpen, setNewOpen] = useState(false);
   return (
     <ViewShell
@@ -454,14 +454,14 @@ export function TicketsView({ onOpenNav }: { onOpenNav: () => void }) {
     >
       <div className="mx-auto max-w-6xl p-4 sm:p-6">
         <div className="mb-4 flex gap-1 border-b border-border">
-          {([["painel", "Painel", BarChart3], ["lista", "Chamados", ListChecks]] as const).filter(([id]) => id !== "painel" || canManage).map(([id, label, Icon]) => (
+          {([["painel", "Painel", BarChart3], ["lista", "Chamados", ListChecks]] as const).map(([id, label, Icon]) => (
             <button key={id} type="button" onClick={() => setTab(id)} data-testid={`tickets-tab-${id}`} className={cn("relative flex items-center gap-2 px-4 py-2.5 text-sm font-semibold transition-colors", tab === id ? "text-primary" : "text-muted-foreground hover:text-foreground")}>
               <Icon className="size-4" /> {label}
               {tab === id && <motion.span layoutId="tickets-tab" className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-primary shadow-[0_0_12px_var(--glow)]" />}
             </button>
           ))}
         </div>
-        {tab === "painel" && canManage ? <Dashboard /> : <TicketList onNew={() => setNewOpen(true)} canManage={canManage} />}
+        {tab === "painel" ? <Dashboard canManage={canManage} /> : <TicketList onNew={() => setNewOpen(true)} canManage={canManage} />}
       </div>
       <NewTicketDialog open={newOpen} onOpenChange={setNewOpen} canManage={canManage} />
     </ViewShell>

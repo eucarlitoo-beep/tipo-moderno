@@ -65,6 +65,7 @@ INDEXES: dict[str, list[IndexModel]] = {
         IndexModel([("created_at", ASCENDING)], name="ticket_created_at"),
         IndexModel([("resolved_at", ASCENDING)], name="ticket_resolved_at"),
         IndexModel([("requester_id", ASCENDING), ("created_at", DESCENDING)], name="ticket_requester_created"),
+        IndexModel([("requester_id", ASCENDING), ("resolved_at", ASCENDING)], name="ticket_requester_resolved"),
         IndexModel([("assignee_id", ASCENDING), ("created_at", DESCENDING)], name="ticket_assignee_created"),
     ],
     "ticket_events": [IndexModel([("ticket_id", ASCENDING), ("created_at", ASCENDING)], name="ticket_events_created")],

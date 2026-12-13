@@ -249,9 +249,9 @@ async def ticket_stats(
     tz: Optional[str] = Query(None, max_length=64),
     start: Optional[date] = None,
     end: Optional[date] = None,
-    _me: dict = Depends(current_user),
+    me: dict = Depends(current_user),
 ):
-    require_admin(_me["user_id"])
+    scope = {} if is_admin(me["user_id"]) else {"requester_id": me["user_id"]}
     zone = _zone(tz)
     end_d = end or date.fromisoformat(today_iso(zone.key))
     start_d = start or end_d - timedelta(days=29)
@@ -270,7 +270,7 @@ async def ticket_stats(
         }}
 
     created_result = (await db.tickets.aggregate([
-        {"$match": {"created_at": {"$gte": lo, "$lt": hi}}},
+        {"$match": {**scope, "created_at": {"$gte": lo, "$lt": hi}}},
         {"$facet": {
             "days": [{"$group": {"_id": day_group("created_at"), "count": {"$sum": 1}}}],
             "priority": [{"$group": {"_id": "$priority", "count": {"$sum": 1}}}],
@@ -278,7 +278,7 @@ async def ticket_stats(
         }},
     ]).to_list(1))[0]
     resolved_days = await db.tickets.aggregate([
-        {"$match": {"resolved_at": {"$gte": lo, "$lt": hi}}},
+        {"$match": {**scope, "resolved_at": {"$gte": lo, "$lt": hi}}},
         {"$group": {"_id": day_group("resolved_at"), "count": {"$sum": 1}}},
     ]).to_list(367)
 
@@ -298,8 +298,8 @@ async def ticket_stats(
 
     return TicketStats(
         start=start_d.isoformat(), end=end_d.isoformat(), total=total_created,
-        open_now=await db.tickets.count_documents({"status": "aberto"}),
-        in_progress_now=await db.tickets.count_documents({"status": "em_atendimento"}),
+        open_now=await db.tickets.count_documents({**scope, "status": "aberto"}),
+        in_progress_now=await db.tickets.count_documents({**scope, "status": "em_atendimento"}),
         resolved_in_period=total_resolved,
         period=[PeriodPoint(date=d, abertos=opened_by_day[d], resolvidos=resolved_by_day[d]) for d in days],
         priority=[CountItem(key=k, label=label, count=pr_counts.get(k, 0), color=color) for k, label, color in PRIORITIES],
