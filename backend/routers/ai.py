@@ -11,6 +11,7 @@ from emergentintegrations.llm.chat import LlmChat, StreamDone, TextDelta, UserMe
 
 from lib.auth import current_user
 from lib.db import db
+from lib.permissions import require_channel_open
 from lib.rate_limit import enforce_user_limit
 from models.chat import AIMessage, AIStreamIn
 from routers.chat import get_channel_for, now_iso
@@ -68,6 +69,7 @@ async def clear_ai_history(channel_id: str, me: dict = Depends(current_user)):
 @router.post("/ai/stream")
 async def ai_stream(body: AIStreamIn, me: dict = Depends(current_user)):
     channel = await get_channel_for(body.channel_id, me["user_id"])
+    require_channel_open(channel, me["user_id"])
     await enforce_user_limit(me["user_id"], limit=6, window_seconds=60, scope="ai-minute")
     await enforce_user_limit(me["user_id"], limit=40, window_seconds=3600, scope="ai-hour")
     api_key = os.getenv("EMERGENT_LLM_KEY", "").strip()

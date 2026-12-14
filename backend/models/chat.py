@@ -66,6 +66,7 @@ class ChannelOut(BaseModel):
     topic: str = ""
     is_private: bool = False
     is_dm: bool = False
+    is_closed: bool = False
     members: List[str] = []
     created_by: str = ""
     created_at: str
@@ -82,7 +83,9 @@ class ChannelCreate(BaseModel):
 
 
 class ChannelUpdate(BaseModel):
-    topic: str = Field(default="", max_length=200)
+    name: Optional[str] = Field(default=None, min_length=1, max_length=40)
+    topic: Optional[str] = Field(default=None, max_length=200)
+    is_closed: Optional[bool] = None
 
 
 class CanvasUpdate(BaseModel):

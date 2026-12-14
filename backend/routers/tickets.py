@@ -13,7 +13,7 @@ from pymongo import ReturnDocument
 from lib.auth import current_user
 from lib.dates import today_iso
 from lib.db import db
-from lib.permissions import configured_admin_ids, is_admin, require_admin
+from lib.permissions import can_access_channel, configured_admin_ids, is_admin, require_admin, require_channel_open
 from models.extras import (
     CountItem, PeriodPoint, TicketCategory, TicketCategoryCreate, TicketCommentCreate, TicketCreate, TicketEventOut, TicketOut,
     TicketStats, TicketUpdate,
@@ -141,8 +141,9 @@ async def create_ticket_from_message(message_id: str = Query(min_length=1), me: 
     if not message:
         raise HTTPException(status_code=404, detail="Mensagem não encontrada")
     channel = await db.channels.find_one({"id": message["channel_id"]}, {"_id": 0})
-    if not channel or ((channel.get("is_private") or channel.get("is_dm")) and me["user_id"] not in channel.get("members", []) and not is_admin(me["user_id"])):
+    if not channel or not can_access_channel(channel, me["user_id"]):
         raise HTTPException(status_code=404, detail="Mensagem não encontrada")
+    require_channel_open(channel, me["user_id"])
     existing_ticket = await db.tickets.find_one({"source_message_id": message_id}, {"_id": 0})
     if existing_ticket:
         if existing_ticket.get("requester_id") != me["user_id"] and not is_admin(me["user_id"]):

@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from lib.auth import current_user
 from lib.db import db
-from lib.permissions import is_admin
+from lib.permissions import can_access_channel, is_admin
 from lib.realtime import hub
 from models.extras import ActivityOut, NotificationPreferenceIn, PushSubscriptionIn, SavedItemCreate, SavedItemOut, SavedItemUpdate
 
@@ -34,7 +34,7 @@ async def _accessible_message(message_id: str, user_id: str) -> tuple[dict, dict
     if not message:
         raise HTTPException(status_code=404, detail="Mensagem não encontrada")
     channel = await db.channels.find_one({"id": message["channel_id"]}, {"_id": 0})
-    if not channel or ((channel.get("is_private") or channel.get("is_dm")) and user_id not in channel.get("members", []) and not is_admin(user_id)):
+    if not channel or not can_access_channel(channel, user_id):
         raise HTTPException(status_code=404, detail="Mensagem não encontrada")
     return message, channel
 
@@ -137,6 +137,8 @@ async def notify_message_recipients(channel: dict, message: dict) -> None:
                 recipients.add(uid)
                 kind_by_user.setdefault(uid, "reply")
 
+    recipients = {uid for uid in recipients if can_access_channel(channel, uid)}
+
     if not recipients:
         return
     prefs = await db.notification_preferences.find(
@@ -169,6 +171,16 @@ async def list_saved_items(
     if completed is not None:
         query["completed"] = completed
     docs = await db.saved_items.find(query, {"_id": 0}).sort("updated_at", -1).to_list(500)
+    if not is_admin(me["user_id"]):
+        visible = []
+        for item in docs:
+            channel_id = item.get("channel_id")
+            if channel_id:
+                channel = await db.channels.find_one({"id": channel_id}, {"_id": 0})
+                if not channel or not can_access_channel(channel, me["user_id"]):
+                    continue
+            visible.append(item)
+        docs = visible
     return [SavedItemOut(**doc) for doc in docs]
 
 
@@ -189,7 +201,7 @@ async def save_item(body: SavedItemCreate, me: dict = Depends(current_user)):
         if not file_doc:
             raise HTTPException(status_code=404, detail="Arquivo não encontrado")
         refs = await db.messages.find({"files.id": body.file_id}, {"_id": 0, "id": 1, "channel_id": 1}).to_list(100)
-        accessible = file_doc.get("user_id") == user_id
+        accessible = False
         for ref in refs:
             try:
                 await _accessible_message(ref["id"], user_id)
@@ -199,6 +211,8 @@ async def save_item(body: SavedItemCreate, me: dict = Depends(current_user)):
                 break
             except (HTTPException, KeyError):
                 continue
+        if not refs and file_doc.get("user_id") == user_id:
+            accessible = True
         if not accessible:
             raise HTTPException(status_code=404, detail="Arquivo não encontrado")
         default_title = file_doc.get("name", "Arquivo salvo")
@@ -269,8 +283,8 @@ async def list_activity(
         visible = []
         for item in docs:
             if item.get("channel_id"):
-                channel = await db.channels.find_one({"id": item["channel_id"]}, {"_id": 0, "members": 1, "is_private": 1, "is_dm": 1})
-                if not channel or ((channel.get("is_private") or channel.get("is_dm")) and me["user_id"] not in channel.get("members", [])):
+                channel = await db.channels.find_one({"id": item["channel_id"]}, {"_id": 0})
+                if not channel or not can_access_channel(channel, me["user_id"]):
                     continue
             visible.append(item)
         docs = visible
@@ -308,6 +322,6 @@ async def set_notification_preference(body: NotificationPreferenceIn, me: dict =
 
 async def _accessible_channel(channel_id: str, user_id: str) -> dict:
     channel = await db.channels.find_one({"id": channel_id}, {"_id": 0})
-    if not channel or ((channel.get("is_private") or channel.get("is_dm")) and user_id not in channel.get("members", []) and not is_admin(user_id)):
+    if not channel or not can_access_channel(channel, user_id):
         raise HTTPException(status_code=404, detail="Canal não encontrado")
     return channel

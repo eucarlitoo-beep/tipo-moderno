@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "motion/react";
-import { Bell, Hash, Lock, Pin, Search, Sparkles, Users, Menu, Pencil, Phone, Video } from "lucide-react";
+import { Archive, ArchiveRestore, Bell, Hash, Lock, Pin, Search, Settings2, Sparkles, Users, Menu, Phone, Video } from "lucide-react";
 import { toast } from "sonner";
 import { apiGet, apiPatch, apiPost, apiPut, errorMessage } from "@/lib/api";
 import type { ChannelOut, NotificationPreferenceIn } from "@/lib/types";
@@ -34,29 +34,43 @@ function HeaderButton({ active, onClick, label, testid, children }: { active?: b
   );
 }
 
-function TopicEditor({ channel }: { channel: ChannelOut }) {
+function ChannelSettings({ channel, canManage }: { channel: ChannelOut; canManage: boolean }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [name, setName] = useState(channel.name);
   const [topic, setTopic] = useState(channel.topic);
   const save = useMutation({
-    mutationFn: () => apiPatch<ChannelOut>(`/channels/${channel.id}`, { topic }),
+    mutationFn: () => apiPatch<ChannelOut>(`/channels/${channel.id}`, { name, topic }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["channels"] });
       setOpen(false);
-      toast.success("Tópico atualizado");
+      toast.success("Canal atualizado");
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
+  const toggleClosed = useMutation({
+    mutationFn: () => apiPatch<ChannelOut>(`/channels/${channel.id}`, { is_closed: !channel.is_closed }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["channels"] });
+      toast.success(channel.is_closed ? "Canal reaberto" : "Canal fechado");
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  if (!canManage) return <p className="truncate text-xs text-muted-foreground">{channel.topic || "Sem tópico"}</p>;
   return (
-    <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) setTopic(channel.topic); }}>
-      <PopoverTrigger render={<button type="button" className="group/topic flex min-w-0 items-center gap-1 text-left text-xs text-muted-foreground transition-colors hover:text-foreground" />} data-testid="channel-topic-btn">
+    <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) { setName(channel.name); setTopic(channel.topic); } }}>
+      <PopoverTrigger render={<button type="button" className="group/topic flex min-w-0 items-center gap-1 text-left text-xs text-muted-foreground transition-colors hover:text-foreground" />} data-testid="channel-settings-btn">
         <span className="truncate">{channel.topic || "Adicionar um tópico"}</span>
-        <Pencil className="size-3 shrink-0 opacity-0 transition-opacity group-hover/topic:opacity-100" />
+        <Settings2 className="size-3 shrink-0 opacity-0 transition-opacity group-hover/topic:opacity-100" />
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 space-y-2">
-        <p className="text-sm font-semibold">Tópico do canal</p>
-        <Input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Sobre o que é este canal?" data-testid="channel-topic-input" onKeyDown={(e) => e.key === "Enter" && save.mutate()} />
-        <Button size="sm" className="w-full" onClick={() => save.mutate()} disabled={save.isPending} data-testid="channel-topic-save">Salvar</Button>
+      <PopoverContent align="start" className="w-80 space-y-3">
+        <p className="text-sm font-semibold">Configurações do canal</p>
+        <label className="block space-y-1 text-xs text-muted-foreground">Nome<Input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} data-testid="channel-name-input" /></label>
+        <label className="block space-y-1 text-xs text-muted-foreground">Tópico<Input value={topic} maxLength={200} onChange={(e) => setTopic(e.target.value)} placeholder="Sobre o que é este canal?" data-testid="channel-topic-input" /></label>
+        <Button size="sm" className="w-full" onClick={() => save.mutate()} disabled={save.isPending || !name.trim()} data-testid="channel-settings-save">Salvar alterações</Button>
+        <Button size="sm" variant="outline" className="w-full" onClick={() => toggleClosed.mutate()} disabled={toggleClosed.isPending} data-testid="channel-toggle-closed">
+          {channel.is_closed ? <><ArchiveRestore className="size-4" /> Reabrir canal</> : <><Archive className="size-4" /> Fechar canal</>}
+        </Button>
       </PopoverContent>
     </Popover>
   );
@@ -150,6 +164,7 @@ export function ChannelView({ channel, highlightId, onOpenNav }: { channel: Chan
             {channel.is_private ? "" : "#"}
             {name}
           </h2>
+          {channel.is_closed && <span className="mt-2 inline-flex rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">Canal fechado</span>}
           <p className="mt-1 max-w-xl text-muted-foreground">
             Este é o início de <span className="font-medium text-foreground">#{name}</span>. {channel.topic}
           </p>
@@ -168,12 +183,13 @@ export function ChannelView({ channel, highlightId, onOpenNav }: { channel: Chan
           {channel.is_dm ? <UserAvatar user={other} size="sm" presence /> : channel.is_private ? <Lock className="size-4 text-primary" /> : <Hash className="size-4 text-primary" />}
           <div className="min-w-0">
             <h1 className="truncate type-bar" data-testid="channel-title">{name}</h1>
-            {!channel.is_dm && <TopicEditor channel={channel} />}
+            {!channel.is_dm && <ChannelSettings channel={channel} canManage={me.is_admin} />}
             {channel.is_dm && <p className="text-xs text-muted-foreground">{other?.online ? "Online agora" : "Offline"}{other?.status_text ? ` · ${other.status_emoji} ${other.status_text}` : ""}</p>}
           </div>
         </div>
         <div className="flex items-center gap-1">
-          {channel.is_member && <>
+          {channel.is_closed && <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">Fechado</span>}
+          {channel.is_member && (!channel.is_closed || me.is_admin) && <>
             <HeaderButton onClick={() => setCallMode("audio")} label="Iniciar chamada de áudio" testid="start-audio-call-btn"><Phone className="size-4" /></HeaderButton>
             <HeaderButton onClick={() => setCallMode("video")} label="Iniciar chamada de vídeo" testid="start-video-call-btn"><Video className="size-4" /></HeaderButton>
           </>}
@@ -230,8 +246,12 @@ export function ChannelView({ channel, highlightId, onOpenNav }: { channel: Chan
       )}
 
       <TypingLine channelId={channel.id} />
-      {channel.is_member ? (
+      {channel.is_closed && !me.is_admin ? (
+        <div className="m-4 rounded-2xl border border-border bg-muted/50 p-4 text-sm text-muted-foreground" data-testid="channel-closed-notice">Este canal está fechado. Você pode consultar o histórico, mas não enviar novas mensagens.</div>
+      ) : channel.is_member || me.is_admin ? (
         <Composer channelId={channel.id} placeholder={channel.is_dm ? `Mensagem para ${name}` : `Mensagem em #${name}`} testid="message-composer" />
+      ) : channel.is_closed ? (
+        <div className="m-4 rounded-2xl border border-border bg-muted/50 p-4 text-sm text-muted-foreground">Este canal está fechado para novas interações.</div>
       ) : (
         <div className="m-4 flex items-center justify-between rounded-2xl border border-border bg-card p-4">
           <p className="text-sm text-muted-foreground">Você está visualizando <span className="font-semibold text-foreground">#{name}</span>.</p>

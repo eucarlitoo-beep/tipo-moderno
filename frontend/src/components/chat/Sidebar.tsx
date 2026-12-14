@@ -123,7 +123,7 @@ export function Rail({ onStatus }: { onStatus: () => void }) {
     { id: "search", icon: Search, label: "Buscar", active: false, act: openSearch },
   ];
   return (
-    <nav className="hidden w-[68px] shrink-0 flex-col items-center gap-2 border-r border-sidebar-border bg-void py-4 md:flex" data-testid="workspace-rail">
+    <nav className="hidden w-[68px] shrink-0 flex-col items-center gap-2 border-r border-sidebar-border bg-sidebar py-4 md:flex" data-testid="workspace-rail">
       <div className="mb-3 grid size-11 place-items-center rounded-2xl border border-primary/30 bg-card text-primary animate-breathe">
         <LogoMark className="size-7" />
       </div>
@@ -248,6 +248,7 @@ export function Sidebar({ onCreateChannel, onNewDM, onStatus, onNavigate }: { on
                 <NavItem key={c.id} active={c.id === activeChannelId} onClick={nav(() => goToChannel(c.id))} testid={`channel-item-${c.name}`} unread={c.unread} mentions={c.mentions} dim={!c.is_member}>
                   {c.is_private ? <Lock className="size-3.5 shrink-0" /> : <Hash className="size-3.5 shrink-0" />}
                   <span className="truncate">{c.name}</span>
+                  {c.is_closed && <span className="shrink-0 text-[10px] text-muted-foreground" title="Canal fechado">pausado</span>}
                 </NavItem>
               ))}
             </motion.div>

@@ -88,6 +88,7 @@ export interface ChannelOut {
   topic: string;
   is_private: boolean;
   is_dm: boolean;
+  is_closed: boolean;
   members: string[];
   created_by: string;
   created_at: string;

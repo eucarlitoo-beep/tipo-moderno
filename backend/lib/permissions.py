@@ -50,6 +50,22 @@ def is_admin(user_id: str) -> bool:
     return user_id in configured_admin_ids()
 
 
+def can_access_channel(channel: dict, user_id: str) -> bool:
+    """Private channels belong to their creator; DMs belong to their participants."""
+    if is_admin(user_id):
+        return True
+    if channel.get("is_dm"):
+        return user_id in channel.get("members", [])
+    if channel.get("is_private"):
+        return user_id == channel.get("created_by")
+    return True
+
+
+def require_channel_open(channel: dict, user_id: str) -> None:
+    if channel.get("is_closed") and not is_admin(user_id):
+        raise HTTPException(status_code=409, detail="Este canal está fechado para novas interações")
+
+
 def require_admin(user_id: str) -> None:
     if not is_admin(user_id):
         raise HTTPException(status_code=403, detail="Apenas administradores podem acessar este recurso")

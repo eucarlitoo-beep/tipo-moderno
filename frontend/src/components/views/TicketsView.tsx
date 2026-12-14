@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "motion/react";
 import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { BarChart3, CalendarRange, CheckCircle2, CircleDot, Clock3, LifeBuoy, ListChecks, MapPin, MessageSquare, Paperclip, Plus, Search, Send } from "lucide-react";
+import { BarChart3, CalendarRange, CheckCircle2, CircleDot, Clock3, LifeBuoy, ListChecks, MapPin, MessageSquare, Paperclip, Plus, RotateCcw, Search, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -368,6 +368,9 @@ function TicketRow({ t, cats, canManage }: { t: TicketOut; cats: Record<string, 
               {(Object.keys(STATUS) as TicketStatus[]).map((s) => <SelectItem key={s} value={s} data-testid={`ticket-status-option-${s}`}>{STATUS[s].label}</SelectItem>)}
             </SelectContent>
           </Select>
+          <Button type="button" size="sm" variant={t.status === "resolvido" ? "outline" : "default"} onClick={() => update.mutate({ status: t.status === "resolvido" ? "aberto" : "resolvido" })} disabled={update.isPending} data-testid={`ticket-toggle-resolved-${t.number}`} aria-label={t.status === "resolvido" ? `Reabrir chamado ${t.number}` : `Finalizar chamado ${t.number}`}>
+            {t.status === "resolvido" ? <><RotateCcw className="size-4" /> Reabrir</> : <><CheckCircle2 className="size-4" /> Finalizar</>}
+          </Button>
         </div>}
       </div>
       <div className="mt-3 border-t border-border/70 pt-2">

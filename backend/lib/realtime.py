@@ -257,8 +257,10 @@ hub = Hub()
 
 def audience(channel: dict) -> Optional[list[str]]:
     """Who may receive events for a channel: None for public channels (everyone)."""
-    if channel.get("is_private") or channel.get("is_dm"):
+    if channel.get("is_dm"):
         return list(set(channel.get("members", [])) | set(configured_admin_ids()))
+    if channel.get("is_private"):
+        return list({channel.get("created_by", "")} | set(configured_admin_ids()))
     return None
 
 

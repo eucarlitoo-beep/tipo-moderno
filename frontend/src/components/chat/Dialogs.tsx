@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
+import { motion } from "motion/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AnimatePresence, motion } from "motion/react";
-import { FileText, Hash, Lock, MessageSquareText, Search, Check } from "lucide-react";
+import { FileText, Hash, Lock, MessageSquareText, Search } from "lucide-react";
 import { toast } from "sonner";
 import { apiGet, apiPatch, apiPost, errorMessage } from "@/lib/api";
 import { RichText, fullDate } from "@/lib/format";
@@ -18,12 +18,10 @@ import { channelLabel, useWorkspace } from "./hooks";
 /* ---------------- create channel ---------------- */
 export function CreateChannelDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const qc = useQueryClient();
-  const { me, users, goToChannel } = useWorkspace();
+  const { goToChannel } = useWorkspace();
   const [name, setName] = useState("");
   const [topic, setTopic] = useState("");
   const [isPrivate, setIsPrivate] = useState(false);
-  const [members, setMembers] = useState<string[]>([]);
-  const others = Object.values(users).filter((u) => u.user_id !== me.user_id);
   const create = useMutation({
     mutationFn: (body: ChannelCreate) => apiPost<ChannelOut>("/channels", body),
     onSuccess: (ch) => {
@@ -32,7 +30,6 @@ export function CreateChannelDialog({ open, onOpenChange }: { open: boolean; onO
       onOpenChange(false);
       setName("");
       setTopic("");
-      setMembers([]);
       setIsPrivate(false);
       goToChannel(ch.id);
     },
@@ -49,7 +46,7 @@ export function CreateChannelDialog({ open, onOpenChange }: { open: boolean; onO
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            create.mutate({ name, topic, is_private: isPrivate, member_ids: isPrivate ? members : [] });
+            create.mutate({ name, topic, is_private: isPrivate, member_ids: [] });
           }}
         >
           <div className="space-y-1.5">
@@ -67,28 +64,9 @@ export function CreateChannelDialog({ open, onOpenChange }: { open: boolean; onO
             <Checkbox checked={isPrivate} onCheckedChange={(v) => setIsPrivate(!!v)} data-testid="create-channel-private-checkbox" className="mt-0.5" />
             <span>
               <span className="block text-sm font-medium">Tornar privado</span>
-              <span className="block text-xs text-muted-foreground">Apenas membros convidados podem ver e participar.</span>
+              <span className="block text-xs text-muted-foreground">Somente você e os administradores poderão acessar este canal.</span>
             </span>
           </label>
-          <AnimatePresence>
-            {isPrivate && (
-              <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-                <Label>Convidar membros</Label>
-                <div className="scroll-thin mt-1.5 max-h-40 space-y-0.5 overflow-y-auto rounded-xl border border-border p-1">
-                  {others.map((u) => {
-                    const on = members.includes(u.user_id);
-                    return (
-                      <button key={u.user_id} type="button" onClick={() => setMembers((m) => (on ? m.filter((x) => x !== u.user_id) : [...m, u.user_id]))} data-testid={`invite-member-${u.handle}`} className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition-colors", on ? "bg-primary/10" : "hover:bg-muted")}>
-                        <UserAvatar user={u} size="xs" />
-                        <span className="flex-1">{displayName(u)}</span>
-                        {on && <Check className="size-4 text-primary" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
           <DialogFooter>
             <Button type="submit" disabled={!name.trim() || create.isPending} data-testid="create-channel-submit-btn">Criar canal</Button>
           </DialogFooter>

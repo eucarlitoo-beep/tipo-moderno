@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 
 from lib.auth import current_user, unique_handle
 from lib.db import db
-from lib.permissions import environment_admin_ids, is_admin, refresh_dynamic_admin_ids, require_admin
+from lib.permissions import can_access_channel, environment_admin_ids, is_admin, refresh_dynamic_admin_ids, require_admin, require_channel_open
 from lib.realtime import broadcast_channel, hub
 from lib.uploads import read_limited_upload, safe_content_type
 from routers.gifs import is_giphy_url
@@ -35,9 +35,7 @@ def user_out(doc: dict, online_ids: set[str] | None = None) -> UserOut:
 
 
 def can_access(channel: dict, uid: str) -> bool:
-    if channel.get("is_private") or channel.get("is_dm"):
-        return is_admin(uid) or uid in channel.get("members", [])
-    return True
+    return can_access_channel(channel, uid)
 
 
 async def get_channel_for(channel_id: str, uid: str) -> dict:
@@ -198,14 +196,21 @@ async def channel_out(ch: dict, uid: str, reads: dict[str, str]) -> ChannelOut:
             q["created_at"] = {"$gt": last}
         unread = await db.messages.count_documents(q)
         mentions = await db.messages.count_documents({**q, "mentions": uid})
-    return ChannelOut(**ch, unread=unread, mentions=mentions, is_member=is_member)
+    response_channel = ch
+    if ch.get("is_private") and not ch.get("is_dm") and not is_admin(uid):
+        response_channel = {**ch, "members": [ch["created_by"]] if ch.get("created_by") else []}
+    return ChannelOut(**response_channel, unread=unread, mentions=mentions, is_member=is_member)
 
 
 @router.get("/channels", response_model=List[ChannelOut])
 async def list_channels(me: dict = Depends(current_user)):
     uid = me["user_id"]
     channel_filter = {} if is_admin(uid) else {
-        "$or": [{"is_private": False, "is_dm": False}, {"members": uid}]
+        "$or": [
+            {"is_private": {"$ne": True}, "is_dm": {"$ne": True}},
+            {"is_private": True, "created_by": uid},
+            {"is_dm": True, "members": uid},
+        ]
     }
     docs = await db.channels.find(channel_filter, {"_id": 0}).sort("name", 1).to_list(500)
     reads = {r["channel_id"]: r["last_read_at"] for r in await db.reads.find({"user_id": uid}, {"_id": 0}).to_list(1000)}
@@ -220,10 +225,10 @@ async def create_channel(body: ChannelCreate, me: dict = Depends(current_user)):
         raise HTTPException(status_code=422, detail="Nome inválido")
     if await db.channels.find_one({"name": name, "is_dm": False}):
         raise HTTPException(status_code=409, detail="Já existe um canal com esse nome")
-    members = list({me["user_id"], *body.member_ids})
+    members = [me["user_id"]] if body.is_private else list({me["user_id"], *body.member_ids})
     ch = {
         "id": str(uuid.uuid4()), "name": name, "topic": body.topic, "is_private": body.is_private,
-        "is_dm": False, "members": members, "created_by": me["user_id"], "created_at": now_iso(),
+        "is_dm": False, "is_closed": False, "members": members, "created_by": me["user_id"], "created_at": now_iso(),
     }
     await db.channels.insert_one(dict(ch))
     await broadcast_channel(ch, {"type": "channel.updated", "channel_id": ch["id"]})
@@ -234,8 +239,24 @@ async def create_channel(body: ChannelCreate, me: dict = Depends(current_user)):
 async def update_channel(channel_id: str, body: ChannelUpdate, me: dict = Depends(current_user)):
     require_admin(me["user_id"])
     ch = await get_channel_for(channel_id, me["user_id"])
-    await db.channels.update_one({"id": channel_id}, {"$set": {"topic": body.topic}})
-    ch["topic"] = body.topic
+    changes = body.model_dump(exclude_unset=True)
+    for key in ("name", "is_closed"):
+        if key in changes and changes[key] is None:
+            changes.pop(key)
+    if "topic" in changes and changes["topic"] is None:
+        changes["topic"] = ""
+    if not changes:
+        raise HTTPException(status_code=422, detail="Informe ao menos uma alteração")
+    if "name" in changes:
+        name = re.sub(r"[^a-z0-9\-_à-ú]+", "-", changes["name"].strip().lower()).strip("-")
+        if not name:
+            raise HTTPException(status_code=422, detail="Nome inválido")
+        duplicate = await db.channels.find_one({"name": name, "is_dm": False, "id": {"$ne": channel_id}})
+        if duplicate:
+            raise HTTPException(status_code=409, detail="Já existe um canal com esse nome")
+        changes["name"] = name
+    await db.channels.update_one({"id": channel_id}, {"$set": changes})
+    ch.update(changes)
     await broadcast_channel(ch, {"type": "channel.updated", "channel_id": channel_id})
     return ChannelOut(**ch)
 
@@ -250,6 +271,7 @@ async def get_channel_canvas(channel_id: str, me: dict = Depends(current_user)):
 @router.put("/channels/{channel_id}/canvas")
 async def save_channel_canvas(channel_id: str, body: CanvasUpdate, me: dict = Depends(current_user)):
     channel = await get_channel_for(channel_id, me["user_id"])
+    require_channel_open(channel, me["user_id"])
     if channel.get("is_dm"):
         raise HTTPException(status_code=422, detail="Canvas não está disponível em mensagens diretas")
     doc = {"channel_id": channel_id, "content": body.content, "updated_at": now_iso(), "updated_by": me["user_id"]}
@@ -261,6 +283,7 @@ async def save_channel_canvas(channel_id: str, body: CanvasUpdate, me: dict = De
 @router.post("/channels/{channel_id}/join", response_model=ChannelOut)
 async def join_channel(channel_id: str, me: dict = Depends(current_user)):
     ch = await get_channel_for(channel_id, me["user_id"])
+    require_channel_open(ch, me["user_id"])
     await db.channels.update_one({"id": channel_id}, {"$addToSet": {"members": me["user_id"]}})
     ch["members"] = list({*ch.get("members", []), me["user_id"]})
     await broadcast_channel(ch, {"type": "channel.updated", "channel_id": channel_id})
@@ -333,6 +356,7 @@ async def list_messages(
 @router.post("/channels/{channel_id}/messages", response_model=MessageOut)
 async def post_message(channel_id: str, body: MessageCreate, me: dict = Depends(current_user)):
     ch = await get_channel_for(channel_id, me["user_id"])
+    require_channel_open(ch, me["user_id"])
     text = body.text.strip()
     files: list[dict] = []
     if body.file_ids:
@@ -396,6 +420,7 @@ async def get_thread(
 @router.patch("/messages/{message_id}", response_model=MessageOut)
 async def edit_message(message_id: str, body: MessageEdit, me: dict = Depends(current_user)):
     msg, ch = await get_message_for(message_id, me["user_id"])
+    require_channel_open(ch, me["user_id"])
     if msg["user_id"] != me["user_id"]:
         raise HTTPException(status_code=403, detail="Só o autor pode editar")
     update = {"text": body.text.strip(), "edited": True, "mentions": await extract_mentions(body.text)}
@@ -408,6 +433,7 @@ async def edit_message(message_id: str, body: MessageEdit, me: dict = Depends(cu
 @router.delete("/messages/{message_id}")
 async def delete_message(message_id: str, me: dict = Depends(current_user)):
     msg, ch = await get_message_for(message_id, me["user_id"])
+    require_channel_open(ch, me["user_id"])
     if msg["user_id"] != me["user_id"]:
         raise HTTPException(status_code=403, detail="Só o autor pode excluir")
     await db.messages.delete_one({"id": message_id})
@@ -425,6 +451,7 @@ async def delete_message(message_id: str, me: dict = Depends(current_user)):
 @router.post("/messages/{message_id}/reactions", response_model=MessageOut)
 async def toggle_reaction(message_id: str, body: ReactionIn, me: dict = Depends(current_user)):
     msg, ch = await get_message_for(message_id, me["user_id"])
+    require_channel_open(ch, me["user_id"])
     uid = me["user_id"]
     reactions: list[dict] = msg.get("reactions", [])
     found = next((r for r in reactions if r["emoji"] == body.emoji), None)
@@ -469,7 +496,11 @@ async def list_pins(channel_id: str, me: dict = Depends(current_user)):
 
 async def accessible_channel_ids(uid: str) -> list[str]:
     channel_filter = {} if is_admin(uid) else {
-        "$or": [{"is_private": False, "is_dm": False}, {"members": uid}]
+        "$or": [
+            {"is_private": {"$ne": True}, "is_dm": {"$ne": True}},
+            {"is_private": True, "created_by": uid},
+            {"is_dm": True, "members": uid},
+        ]
     }
     docs = await db.channels.find(channel_filter, {"_id": 0, "id": 1}).to_list(1000)
     return [d["id"] for d in docs]
@@ -518,7 +549,7 @@ async def get_file(file_id: str, download: Optional[int] = None, me: dict = Depe
     if not doc:
         raise HTTPException(status_code=404, detail="Arquivo não encontrado")
     refs = await db.messages.find({"files.id": file_id}, {"_id": 0, "channel_id": 1}).to_list(100)
-    allowed = doc.get("user_id") == me["user_id"]
+    allowed = False
     for ref in refs:
         try:
             await get_channel_for(ref["channel_id"], me["user_id"])
@@ -526,6 +557,8 @@ async def get_file(file_id: str, download: Optional[int] = None, me: dict = Depe
             break
         except HTTPException:
             continue
+    if not refs and doc.get("user_id") == me["user_id"]:
+        allowed = True
     if not allowed:
         ticket_refs = await db.ticket_events.find({"files.id": file_id}, {"_id": 0, "ticket_id": 1}).to_list(100)
         for ref in ticket_refs:

@@ -11,8 +11,8 @@ from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 
 from lib.auth import current_user
 from lib.db import db
-from lib.permissions import is_admin
-from lib.realtime import broadcast_channel, hub
+from lib.permissions import can_access_channel, is_admin
+from lib.realtime import audience, broadcast_channel, hub
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -79,7 +79,7 @@ async def ws_endpoint(ws: WebSocket):
                 await ws.send_text(json.dumps({"type": "pong"}))
             elif kind == "typing" and isinstance(data.get("channel_id"), str):
                 ch = await db.channels.find_one({"id": data["channel_id"]}, {"_id": 0})
-                if ch and (not (ch.get("is_private") or ch.get("is_dm")) or is_admin(uid) or uid in ch.get("members", [])):
+                if ch and can_access_channel(ch, uid) and (not ch.get("is_closed") or is_admin(uid)):
                     await broadcast_channel(ch, {
                         "type": "typing", "channel_id": ch["id"], "user_id": uid,
                         "parent_id": data.get("parent_id"),
@@ -87,15 +87,18 @@ async def ws_endpoint(ws: WebSocket):
             elif kind in {"call.join", "call.leave", "call.signal"} and isinstance(data.get("channel_id"), str):
                 channel_id = data["channel_id"]
                 ch = await db.channels.find_one({"id": channel_id}, {"_id": 0})
-                if not ch or ((ch.get("is_private") or ch.get("is_dm")) and not is_admin(uid) and uid not in ch.get("members", [])):
+                if not ch or not can_access_channel(ch, uid):
                     await ws.send_text(json.dumps({"type": "call.error", "message": "Sem acesso a este canal"}))
+                    continue
+                if kind != "call.leave" and ch.get("is_closed") and not is_admin(uid):
+                    await ws.send_text(json.dumps({"type": "call.error", "message": "Este canal está fechado"}))
                     continue
                 if kind == "call.join":
                     try:
                         peers = await hub.join_call(uid, channel_id, ws)
                         call_rooms.add(channel_id)
                         if not peers:
-                            await hub.send({"type": "call.started", "channel_id": channel_id, "user_id": uid, "media": data.get("media", "audio")}, set(ch.get("members", [])) - {uid})
+                            await hub.send({"type": "call.started", "channel_id": channel_id, "user_id": uid, "media": data.get("media", "audio")}, set(audience(ch) or []) - {uid})
                     except ValueError:
                         await ws.send_text(json.dumps({"type": "call.error", "message": "A chamada já atingiu o limite de 8 pessoas"}))
                 elif kind == "call.leave":
