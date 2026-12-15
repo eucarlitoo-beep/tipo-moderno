@@ -45,6 +45,8 @@ No início, a API confirma a conexão com o MongoDB e cria índices antes de ace
 
 Defina o seu ID Clerk em `ADMIN_USER_IDS` no `backend/.env` e também nas variáveis do ambiente de produção. Sem configuração, ninguém recebe privilégios administrativos (fail-closed). O ID é exibido no Clerk Dashboard em Users; ele não é o e-mail. Administradores podem criar canais, fixar mensagens, gerenciar chamados/categorias, ver estatísticas e chamados de todos, acessar canais privados e DMs e gerenciar papéis pela interface. Administradores definidos em `ADMIN_USER_IDS` não podem ser rebaixados pela interface. Usuários comuns podem colaborar, mas só veem conversas privadas das quais participam e chamados que abriram ou foram atribuídos.
 
+Antes de publicar, execute `python check_config.py` dentro da pasta `backend` com as variáveis do ambiente de produção carregadas. O comando valida chaves live do Clerk, MongoDB, CORS HTTPS e administrador; lista dependências opcionais ausentes sem imprimir valores secretos.
+
 ## Executar em desenvolvimento
 
 Instale e inicie o backend em um terminal:

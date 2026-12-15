@@ -26,3 +26,4 @@
 - Rotacione credenciais que tenham aparecido no histórico do Git; remover o arquivo atual não invalida segredos já publicados.
 - Defina procedimento de retenção e exclusão para mensagens, chamados, anexos, histórico de IA, tokens OAuth e notificações push.
 - Antes de habilitar um novo provedor, use escopos mínimos, callback HTTPS, chaves rotacionáveis e revisão dos dados armazenados.
+- Rode `python check_config.py` no ambiente do backend antes do deploy. A checagem não substitui uma validação manual do painel Clerk, do acesso à rede MongoDB ou das permissões IAM do bucket.
