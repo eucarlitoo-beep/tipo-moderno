@@ -6,11 +6,11 @@ from datetime import datetime, timezone
 from typing import List, Optional
 from urllib.parse import quote
 
-from bson import Binary
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 
 from lib.auth import current_user, unique_handle
 from lib.db import db
+from lib.file_storage import discard_file, load_file, store_file
 from lib.permissions import can_access_channel, environment_admin_ids, is_admin, refresh_dynamic_admin_ids, require_admin, require_channel_open
 from lib.realtime import broadcast_channel, hub
 from lib.uploads import read_limited_upload, safe_content_type
@@ -534,11 +534,20 @@ async def search(q: str = Query(min_length=1, max_length=100), me: dict = Depend
 @router.post("/files", response_model=FileMeta)
 async def upload_file(file: UploadFile = File(...), me: dict = Depends(current_user)):
     data = await read_limited_upload(file)
+    file_id = str(uuid.uuid4())
     meta = {
-        "id": str(uuid.uuid4()), "name": file.filename or "arquivo",
+        "id": file_id, "name": file.filename or "arquivo",
         "content_type": safe_content_type(data, file.content_type or ""), "size": len(data),
     }
-    await db.files.insert_one({**meta, "user_id": me["user_id"], "data": Binary(data), "created_at": now_iso()})
+    try:
+        storage = await store_file(file_id, data, meta["content_type"])
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    try:
+        await db.files.insert_one({**meta, **storage, "user_id": me["user_id"], "created_at": now_iso()})
+    except Exception:
+        await discard_file(storage)
+        raise
     return FileMeta(**meta)
 
 
@@ -568,7 +577,10 @@ async def get_file(file_id: str, download: Optional[int] = None, me: dict = Depe
                 break
     if not allowed:
         raise HTTPException(status_code=404, detail="Arquivo não encontrado")
-    data = bytes(doc["data"])
+    try:
+        data = await load_file(doc)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     media_type = safe_content_type(data, doc.get("content_type", ""))
     # Only signature-verified images and audio/video containers are rendered inline.
     disp = "inline" if not download and (media_type.startswith("image/") or media_type.startswith(("audio/", "video/"))) else "attachment"

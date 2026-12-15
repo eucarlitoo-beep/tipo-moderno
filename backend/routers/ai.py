@@ -7,7 +7,6 @@ from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
-from emergentintegrations.llm.chat import LlmChat, StreamDone, TextDelta, UserMessage
 
 from lib.auth import current_user
 from lib.db import db
@@ -75,6 +74,13 @@ async def ai_stream(body: AIStreamIn, me: dict = Depends(current_user)):
     api_key = os.getenv("EMERGENT_LLM_KEY", "").strip()
     if not api_key:
         raise HTTPException(status_code=503, detail="Assistente de IA ainda não foi configurado")
+    try:
+        from emergentintegrations.llm.chat import LlmChat, StreamDone, TextDelta, UserMessage
+    except ImportError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Assistente de IA indisponível: instale a integração Emergent compatível no backend",
+        ) from exc
     context = await build_context(channel, body.parent_id)
     await db.ai_messages.insert_one({
         "id": str(uuid.uuid4()), "user_id": me["user_id"], "channel_id": body.channel_id,

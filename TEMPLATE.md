@@ -44,12 +44,14 @@ filename and `quality` is JPEG-only; `page.goto` needs an absolute
 - **Frontend charts**: `recharts` (with `react-is` pinned to the React 19 line). `<Tooltip formatter={(value: number,
   name: string) => …}>` and `labelFormatter={(label: string) => …}` type-check as on recharts 2: the template's
   `recharts` alias (`src/lib/recharts.tsx`) restores Tooltip's generic typing; the raw package is `recharts-upstream`.
-- **Backend** (`backend/requirements.txt`): `fastapi`, `uvicorn`, `motor`,
+- **Backend runtime** (`backend/requirements.txt`): `fastapi`, `uvicorn`, `motor`,
   `pymongo`, `pydantic` v2, `python-dotenv`, `httpx`, `requests`, `pandas`,
-  `numpy`, `openpyxl`, `emergentintegrations`, `boto3`, `typer`, `pytest` +
-  `pytest-asyncio`/`xdist`; auth and uploads are covered too — `pyjwt`,
+  `numpy`, `openpyxl`, `boto3`; auth and uploads are covered too — `pyjwt`,
   `python-jose`, `passlib`, `cryptography`, `email-validator`,
   `python-multipart`.
+- **Backend development tools** (`backend/requirements-dev.txt`): pytest,
+  pytest-asyncio/xdist and Python lint/format tools. The Emergent LLM package
+  is not installed from the public index; see the README before enabling AI.
 - **Absent**, install before use: `leaflet`/`@types/leaflet`, any
   other icon pack, any font package outside the §2 manifest.
 

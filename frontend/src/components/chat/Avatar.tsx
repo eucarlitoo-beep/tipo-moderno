@@ -32,7 +32,7 @@ export function UserAvatar({ user, size = "md", presence = false, className }: {
           className={cn(
             "absolute -right-0.5 -bottom-0.5 rounded-full border-2 border-sidebar",
             size === "xs" ? "size-2" : "size-2.5",
-            user.presence_status === "away" ? "bg-amber-400 shadow-[0_0_8px_#FBBF24]" : "bg-emerald-400 shadow-[0_0_8px_#34D399]",
+            "bg-emerald-400 shadow-[0_0_8px_#34D399]",
           )}
           data-testid={`presence-${user?.user_id ?? "unknown"}`}
           data-online="true"

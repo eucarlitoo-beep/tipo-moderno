@@ -25,6 +25,7 @@ Copie `backend/.env.example` para `backend/.env` e substitua pelos valores reais
 
 - MONGO_URL: URL do MongoDB.
 - DB_NAME: nome do banco.
+- S3_BUCKET, S3_REGION e S3_ENDPOINT_URL: opcionais; se `S3_BUCKET` estiver definido, novos anexos vão para S3 ou serviço compatível. Credenciais usam a cadeia padrão da AWS (IAM role ou `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`). Anexos antigos no Mongo continuam sendo lidos.
 - CORS_ORIGINS: origens permitidas, separadas por vírgulas.
 - CLERK_PUBLISHABLE_KEY e CLERK_SECRET_KEY: chaves do Clerk.
 - CLERK_JWT_ISSUER: emissor esperado dos tokens Clerk, opcional; por padrão, é derivado da Publishable Key.
@@ -54,6 +55,8 @@ Instale e inicie o backend em um terminal:
     pip install -r requirements.txt
     uvicorn server:app --host 0.0.0.0 --port 8001 --reload
 
+O pacote `emergentintegrations==0.2.2` usado pelo assistente de IA não está disponível no índice público do pip. Ele foi retirado das dependências obrigatórias para que isso não impeça a inicialização das demais funções. Sem a integração compatível instalada, o endpoint de IA responde com HTTP 503; tradução de notícias continua opcional e falha sem interromper a API. Instale esse pacote somente a partir do índice ou ambiente oficial fornecido pela Emergent. Não substitua por uma versão diferente sem validar a API de streaming usada em `backend/routers/ai.py`.
+
 Inicie o frontend em outro terminal:
 
     cd frontend
@@ -72,9 +75,14 @@ No frontend, a partir da pasta frontend:
 
 No backend, a partir da pasta backend:
 
+    python -m pip install -r requirements-dev.txt
     pytest
 
-O workflow em `.github/workflows/ci.yml` executa testes unitários de permissões, autenticação e validação de uploads, além de typecheck, lint e build do frontend. A instalação do frontend usa `yarn.lock` com `--frozen-lockfile` para manter as versões reproduzíveis. Ainda faltam testes de endpoints com banco isolado e specs E2E.
+O backend também expõe `/api/health/live` para sondas de processo e `/api/health/ready` para verificar a conexão com MongoDB. Em produção, configure sondas de prontidão no provedor de hospedagem para `/api/health/ready`.
+
+Consulte [docs/OPERACAO.md](docs/OPERACAO.md) para checklist de backups, armazenamento de arquivos, escalabilidade e credenciais de produção.
+
+O workflow em `.github/workflows/ci.yml` executa testes unitários de permissões, autenticação, validação de uploads e armazenamento Mongo/S3, além de typecheck, lint e build do frontend. A instalação do frontend usa `yarn.lock` com `--frozen-lockfile` para manter as versões reproduzíveis. Ainda faltam testes de endpoints com banco isolado e specs E2E dos fluxos autenticados.
 
 ## Recursos implementados
 

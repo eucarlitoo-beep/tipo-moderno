@@ -16,7 +16,6 @@ import os
 from urllib.parse import urljoin, urlsplit
 
 import httpx
-from emergentintegrations.llm.chat import LlmChat, UserMessage
 from fastapi import APIRouter, Depends, HTTPException, Query
 import trafilatura
 
@@ -179,7 +178,9 @@ TR_SYSTEM = (
 )
 
 
-def _llm(session: str) -> LlmChat:
+def _llm(session: str):
+    from emergentintegrations.llm.chat import LlmChat
+
     return LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=session, system_message=TR_SYSTEM).with_model(
         "anthropic", "claude-sonnet-4-6")
 
@@ -191,6 +192,8 @@ def _json_list(raw: str) -> list:
 async def _translate_batch(batch: list[dict]) -> None:
     payload = [{"id": it["id"], "title": it["title"], "summary": it["summary"]} for it in batch]
     try:
+        from emergentintegrations.llm.chat import UserMessage
+
         raw = await _llm(f"news-tr-{batch[0]['id']}").send_message(UserMessage(
             text="Traduza cada objeto (campos title e summary) e devolva a lista [{id,title,summary}]:\n"
             + json.dumps(payload, ensure_ascii=False)))

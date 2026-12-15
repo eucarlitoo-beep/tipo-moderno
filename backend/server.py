@@ -1,6 +1,6 @@
 import asyncio
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 import os
@@ -47,6 +47,20 @@ api_router = APIRouter(prefix="/api")
 @api_router.get("/")
 async def root():
     return {"message": "Hello World"}
+
+
+@api_router.get("/health/live", include_in_schema=False)
+async def health_live():
+    return {"status": "ok"}
+
+
+@api_router.get("/health/ready", include_in_schema=False)
+async def health_ready():
+    try:
+        await client.admin.command("ping")
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Banco de dados indisponível") from exc
+    return {"status": "ok", "dependencies": {"mongodb": "ok"}}
 
 
 from clerk_auth import clerk_router  # noqa: E402
