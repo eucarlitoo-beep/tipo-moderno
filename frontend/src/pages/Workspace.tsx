@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAuth, useUser } from "@clerk/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,14 +16,15 @@ import { RightPanelHost } from "@/components/chat/Panels";
 import { Rail, Sidebar } from "@/components/chat/Sidebar";
 import { WorkspaceContext, useChannelsQuery, useUsersQuery } from "@/components/chat/hooks";
 import type { WorkspaceCtx } from "@/components/chat/hooks";
-import { HomeView } from "@/components/views/HomeView";
-import { NewsView } from "@/components/views/NewsView";
-import { TicketsView } from "@/components/views/TicketsView";
-import { SavedView } from "@/components/views/SavedView";
-import { IntegrationsView } from "@/components/views/IntegrationsView";
-import { CanvasView } from "@/components/views/CanvasView";
-import { AdminUsersView } from "@/components/views/AdminUsersView";
 import type { NewsCategoryId } from "@/lib/types";
+
+const HomeView = lazy(() => import("@/components/views/HomeView").then((module) => ({ default: module.HomeView })));
+const NewsView = lazy(() => import("@/components/views/NewsView").then((module) => ({ default: module.NewsView })));
+const TicketsView = lazy(() => import("@/components/views/TicketsView").then((module) => ({ default: module.TicketsView })));
+const SavedView = lazy(() => import("@/components/views/SavedView").then((module) => ({ default: module.SavedView })));
+const IntegrationsView = lazy(() => import("@/components/views/IntegrationsView").then((module) => ({ default: module.IntegrationsView })));
+const CanvasView = lazy(() => import("@/components/views/CanvasView").then((module) => ({ default: module.CanvasView })));
+const AdminUsersView = lazy(() => import("@/components/views/AdminUsersView").then((module) => ({ default: module.AdminUsersView })));
 
 const SPECIAL_VIEWS = ["home", "activity", "news", "tickets", "saved", "tasks", "integrations", "canvas", "admin-users"];
 
@@ -208,38 +209,40 @@ function SignedInWorkspace() {
             </SheetContent>
           </Sheet>
 
-          {view === "home" ? (
-            <HomeView onOpenNav={openNav} onOpenNews={(c) => { setNewsCategory(c as NewsCategoryId | undefined); goToChannel("news"); }} />
-          ) : view === "news" ? (
-            <NewsView key={newsCategory ?? "all"} onOpenNav={openNav} initialCategory={newsCategory} />
-          ) : view === "tickets" ? (
-            <TicketsView onOpenNav={openNav} />
-          ) : view === "saved" || view === "tasks" ? (
-            <SavedView key={view} initialKind={view === "tasks" ? "task" : "saved"} onOpenNav={openNav} />
-          ) : view === "integrations" ? (
-            <IntegrationsView onOpenNav={openNav} />
-          ) : view === "canvas" ? (
-            <CanvasView onOpenNav={openNav} />
-          ) : view === "admin-users" ? (
-            ctx.me.is_admin ? <AdminUsersView onOpenNav={openNav} /> : <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Apenas administradores podem acessar esta área.</div>
-          ) : isActivity ? (
-            <MentionsView onOpenNav={openNav} />
-          ) : active ? (
-            <ChannelView key={active.id} channel={active} highlightId={highlightId} onOpenNav={() => setNavOpen(true)} />
-          ) : (
-            <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground" data-testid="channel-empty-state">
-              {unknownChannel ? (
-                <div>
-                  <p className="type-h3 text-foreground">Canal não encontrado</p>
-                  <button type="button" onClick={() => goToChannel(fallback?.id ?? "")} className="mt-2 text-primary hover:underline" data-testid="back-to-general-btn">Voltar ao #geral</button>
-                </div>
-              ) : channelsQ.isError ? (
-                "Não foi possível carregar os canais."
-              ) : (
-                <Splash label="Carregando canais" />
-              )}
-            </div>
-          )}
+          <Suspense fallback={<div className="grid min-h-48 flex-1 place-items-center text-sm text-muted-foreground" role="status">Carregando área…</div>}>
+            {view === "home" ? (
+              <HomeView onOpenNav={openNav} onOpenNews={(c) => { setNewsCategory(c as NewsCategoryId | undefined); goToChannel("news"); }} />
+            ) : view === "news" ? (
+              <NewsView key={newsCategory ?? "all"} onOpenNav={openNav} initialCategory={newsCategory} />
+            ) : view === "tickets" ? (
+              <TicketsView onOpenNav={openNav} />
+            ) : view === "saved" || view === "tasks" ? (
+              <SavedView key={view} initialKind={view === "tasks" ? "task" : "saved"} onOpenNav={openNav} />
+            ) : view === "integrations" ? (
+              <IntegrationsView onOpenNav={openNav} />
+            ) : view === "canvas" ? (
+              <CanvasView onOpenNav={openNav} />
+            ) : view === "admin-users" ? (
+              ctx.me.is_admin ? <AdminUsersView onOpenNav={openNav} /> : <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Apenas administradores podem acessar esta área.</div>
+            ) : isActivity ? (
+              <MentionsView onOpenNav={openNav} />
+            ) : active ? (
+              <ChannelView key={active.id} channel={active} highlightId={highlightId} onOpenNav={() => setNavOpen(true)} />
+            ) : (
+              <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground" data-testid="channel-empty-state">
+                {unknownChannel ? (
+                  <div>
+                    <p className="type-h3 text-foreground">Canal não encontrado</p>
+                    <button type="button" onClick={() => goToChannel(fallback?.id ?? "")} className="mt-2 text-primary hover:underline" data-testid="back-to-general-btn">Voltar ao #geral</button>
+                  </div>
+                ) : channelsQ.isError ? (
+                  "Não foi possível carregar os canais."
+                ) : (
+                  <Splash label="Carregando canais" />
+                )}
+              </div>
+            )}
+          </Suspense>
 
           {!view && <RightPanelHost channel={active} />}
         </div>
